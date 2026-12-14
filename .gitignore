@@ -1,0 +1,14 @@
+# Dependencies & caches
+ui/node_modules/
+**/__pycache__/
+*.pyc
+
+# Local runtime config & secrets
+council-config.json
+.env
+.env.*
+*.tmp
+
+# OS artifacts
+.DS_Store
+Thumbs.db

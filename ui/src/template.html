@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Council Workers 配置</title>
+    <style>
+      /*__INLINE_CSS__*/
+    </style>
+  </head>
+  <body>
+    <div id="app" class="shell">
+      <header class="topbar">
+        <div class="topbar-main">
+          <h1 class="title">Council Workers 配置</h1>
+          <span id="save-status" class="status-tag" role="status" aria-live="polite">加载中...</span>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-health" type="button" class="btn btn-secondary">检测环境</button>
+          <button id="btn-reset" type="button" class="btn btn-secondary">恢复默认</button>
+          <button id="btn-save" type="button" class="btn btn-primary">立即保存</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <div id="error-banner" class="alert alert-danger" hidden></div>
+
+        <!-- Environment Health Strip -->
+        <section class="section" aria-labelledby="sec-health">
+          <div class="section-head">
+            <h2 id="sec-health" class="section-title">本机 CLI 环境</h2>
+            <span id="health-time" class="meta-text">未检测</span>
+          </div>
+          <div id="health-grid" class="health-grid">
+            <div class="health-item"><span class="health-name">CodeBuddy</span><span class="badge badge-muted">检测中</span></div>
+            <div class="health-item"><span class="health-name">Codex CLI</span><span class="badge badge-muted">检测中</span></div>
+            <div class="health-item"><span class="health-name">DSH</span><span class="badge badge-muted">检测中</span></div>
+            <div class="health-item"><span class="health-name">Git</span><span class="badge badge-muted">检测中</span></div>
+          </div>
+          <div id="health-notes" class="health-notes" hidden></div>
+        </section>
+
+        <!-- Stage 1: Advisory Panel -->
+        <section class="section" aria-labelledby="sec-adv">
+          <div class="section-head">
+            <div>
+              <h2 id="sec-adv" class="section-title">阶段 1：联合参谋团</h2>
+              <span class="meta-text">每个参谋可独立选择 Gemini、ChatGPT (Codex CLI)、CodeBuddy 或 DSH（外部 CLI 以只读模式运行）</span>
+            </div>
+            <button id="btn-add-advisor" type="button" class="btn btn-secondary btn-sm">+ 添加参谋</button>
+          </div>
+          <div id="advisory-list" class="member-list"></div>
+        </section>
+
+        <!-- Stage 2: Workers -->
+        <section class="section" aria-labelledby="sec-workers">
+          <div class="section-head">
+            <div>
+              <h2 id="sec-workers" class="section-title">阶段 2：力工施工配置</h2>
+              <span class="meta-text">选择默认主力力工与各 CLI 执行参数</span>
+            </div>
+          </div>
+
+          <div class="field-block">
+            <span class="field-label">默认主力力工</span>
+            <div id="default-worker-group" class="segmented" role="radiogroup" aria-label="默认主力力工">
+              <button type="button" class="seg-btn" data-worker="codebuddy" role="radio" aria-checked="true">CodeBuddy</button>
+              <button type="button" class="seg-btn" data-worker="codex" role="radio" aria-checked="false">Codex CLI</button>
+              <button type="button" class="seg-btn" data-worker="dsh" role="radio" aria-checked="false">DSH</button>
+            </div>
+          </div>
+
+          <div class="worker-cards">
+            <!-- CodeBuddy Card -->
+            <article class="card" data-worker-card="codebuddy">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h3 class="card-title">CodeBuddy</h3>
+                  <span class="badge badge-info default-flag" data-default-flag="codebuddy" hidden>默认</span>
+                </div>
+                <label class="switch-label">
+                  <input id="cb-enabled" type="checkbox" />
+                  <span>启用</span>
+                </label>
+              </div>
+
+              <div class="form-grid">
+                <label class="field">
+                  <span class="field-label">模型 ID</span>
+                  <input id="cb-model" type="text" list="cb-model-list" placeholder="deepseek-v4.1-flash" autocomplete="off" />
+                  <datalist id="cb-model-list"></datalist>
+                </label>
+                <div class="preset-row" data-preset-target="cb-model" id="cb-presets"></div>
+
+                <div class="form-row-2">
+                  <label class="field">
+                    <span class="field-label">权限模式</span>
+                    <select id="cb-perm">
+                      <option value="bypass">bypass (-y)</option>
+                      <option value="acceptEdits">acceptEdits</option>
+                      <option value="plan">plan (只读)</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span class="field-label">超时（秒）</span>
+                    <input id="cb-timeout" type="number" min="30" max="1800" step="30" />
+                  </label>
+                </div>
+              </div>
+            </article>
+
+            <!-- Codex CLI Card -->
+            <article class="card" data-worker-card="codex">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h3 class="card-title">Codex CLI (ChatGPT)</h3>
+                  <span class="badge badge-info default-flag" data-default-flag="codex" hidden>默认</span>
+                </div>
+                <label class="switch-label">
+                  <input id="cx-enabled" type="checkbox" />
+                  <span>启用</span>
+                </label>
+              </div>
+
+              <div class="form-grid">
+                <label class="field">
+                  <span class="field-label">模型 ID（留空则使用 Codex 默认模型）</span>
+                  <input id="cx-model" type="text" list="cx-model-list" placeholder="例如 gpt-5.3-codex / gpt-5.4 / o3" autocomplete="off" />
+                  <datalist id="cx-model-list"></datalist>
+                </label>
+                <div class="preset-row" data-preset-target="cx-model" id="cx-presets"></div>
+
+                <label class="field">
+                  <span class="field-label">沙箱策略</span>
+                  <select id="cx-sandbox">
+                    <option value="workspace-write">workspace-write</option>
+                    <option value="read-only">read-only</option>
+                    <option value="danger-full-access">danger-full-access</option>
+                  </select>
+                </label>
+                <div class="form-row-2">
+                  <label class="field">
+                    <span class="field-label">推理强度</span>
+                    <select id="cx-reasoning">
+                      <option value="">CLI 默认</option>
+                      <option value="low">low</option>
+                      <option value="medium">medium</option>
+                      <option value="high">high</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span class="field-label">超时（秒）</span>
+                    <input id="cx-timeout" type="number" min="30" max="1800" step="30" />
+                  </label>
+                </div>
+              </div>
+            </article>
+
+            <!-- DSH Card -->
+            <article class="card" data-worker-card="dsh">
+              <div class="card-head">
+                <div class="card-title-row">
+                  <h3 class="card-title">DeepSeek DSH</h3>
+                  <span class="badge badge-info default-flag" data-default-flag="dsh" hidden>默认</span>
+                </div>
+                <label class="switch-label">
+                  <input id="dsh-enabled" type="checkbox" />
+                  <span>启用</span>
+                </label>
+              </div>
+
+              <div class="form-grid">
+                <label class="field">
+                  <span class="field-label">模型覆盖（留空则使用 DSH 默认模型）</span>
+                  <input id="dsh-model" type="text" list="dsh-model-list" placeholder="留空走 DSH 默认" autocomplete="off" />
+                  <datalist id="dsh-model-list"></datalist>
+                </label>
+                <div class="preset-row" data-preset-target="dsh-model" id="dsh-presets"></div>
+
+                <div class="form-row-2">
+                  <label class="field">
+                    <span class="field-label">沙箱权限</span>
+                    <select id="dsh-perm">
+                      <option value="workspace-write">workspace-write</option>
+                      <option value="read-only">read-only</option>
+                      <option value="full-access">full-access</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span class="field-label">超时（秒）</span>
+                    <input id="dsh-timeout" type="number" min="30" max="1800" step="30" />
+                  </label>
+                </div>
+
+                <label class="checkbox-row">
+                  <input id="dsh-stored-auth" type="checkbox" />
+                  <span>启用桌面端已保存登录态（无 DEEPSEEK_API_KEY 时开启）</span>
+                </label>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- Stage 3: Tribunal -->
+        <section class="section" aria-labelledby="sec-tri">
+          <div class="section-head">
+            <div>
+              <h2 id="sec-tri" class="section-title">阶段 3：三堂会审</h2>
+              <span class="meta-text">支持跨模型混合会审（例如 Gemini + ChatGPT / Codex + CodeBuddy 共同把关）</span>
+            </div>
+            <div class="section-controls">
+              <label class="inline-field">
+                <span class="field-label">最大返工轮次</span>
+                <input id="tri-rework" type="number" min="0" max="5" step="1" class="input-compact" />
+              </label>
+              <button id="btn-add-judge" type="button" class="btn btn-secondary btn-sm">+ 添加评审官</button>
+            </div>
+          </div>
+          <div id="tribunal-list" class="member-list"></div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <span class="footer-label">配置文件：</span>
+        <code id="config-path" class="path-code">-</code>
+      </footer>
+    </div>
+
+    <script>
+      /*__INLINE_JS__*/
+    </script>
+  </body>
+</html>

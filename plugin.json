@@ -1,0 +1,12 @@
+{
+  "name": "council-workers",
+  "displayName": "Council + Multi-CLI Workers",
+  "version": "2.1.0",
+  "description": "Heterogeneous multi-model orchestration with a native visual configuration panel: mix Gemini, ChatGPT (Codex CLI), CodeBuddy, and DeepSeek DSH across advisors, isolated-worktree workers, and tribunal judges.",
+  "suggestedPrompts": [
+    "打开 Council 配置面板修改参谋团、力工与三堂会审模型",
+    "使用联合参谋+力工分工流程开发这个功能",
+    "检查 CodeBuddy / Codex / DSH 环境状态",
+    "用多模型三堂会审模式审查当前分支的改动"
+  ]
+}
