@@ -2,6 +2,8 @@
 Reference `run_workflow` script template for Antigravity-hosted members of
 Stage 1 (Joint Advisory) and Stage 3 (Tribunal Review).
 
+Supports both manual config and adaptive L1/L2/L3 routing overrides
+(`tier_override` and `panel_mode` = "skip" | "light" | "full").
 External CLI members (provider in {"codex", "codebuddy", "dsh"}) are dispatched
 in parallel in the same turn via the `run_council_panelist` MCP tool.
 """
@@ -13,17 +15,28 @@ def _agent_model_kwargs(tier: str | None) -> dict:
     return {}
 
 
-def _antigravity_members(config: dict | None, stage: str) -> list[dict]:
+def _antigravity_members(config: dict | None, stage: str, panel_mode: str = "full") -> list[dict]:
+    if panel_mode == "skip":
+        return []
     members = (config or {}).get(stage, {}).get("members", [])
-    return [
+    enabled = [
         m
         for m in members
         if m.get("enabled", True) and m.get("provider", "antigravity") == "antigravity"
     ]
+    if panel_mode == "light":
+        return enabled[:1]
+    return enabled
 
 
 # Example Stage 1: Antigravity-hosted Advisors (external CLI advisors run via run_council_panelist)
-async def stage1_advisory(task_summary: str, repo_context: str, config: dict | None = None):
+async def stage1_advisory(
+    task_summary: str,
+    repo_context: str,
+    config: dict | None = None,
+    tier_override: str | None = None,
+    panel_mode: str = "full",
+):
     phase("Stage 1: 联合参谋规划 (Antigravity 成员)")
 
     cfg = config or {}
@@ -31,9 +44,9 @@ async def stage1_advisory(task_summary: str, repo_context: str, config: dict | N
     default_worker = worker_cfg.get("default_worker", "codebuddy")
     worker_model = worker_cfg.get(default_worker, {}).get("model") or "CLI 默认模型"
 
-    advisors = _antigravity_members(cfg, "advisory")
+    advisors = _antigravity_members(cfg, "advisory", panel_mode=panel_mode)
     if not advisors:
-        log("No Antigravity advisors enabled (all advisors delegated to external CLIs).")
+        log("No Antigravity advisors scheduled (skipped or delegated to external CLIs).")
         return []
 
     results = await parallel(
@@ -49,22 +62,29 @@ async def stage1_advisory(task_summary: str, repo_context: str, config: dict | N
             ),
             schema={"type": "string"},
             role=adv["name"],
-            **_agent_model_kwargs(adv.get("model")),
+            **_agent_model_kwargs(tier_override or adv.get("model")),
         ),
     )
 
     for adv, out in zip(advisors, results):
-        log(f"=== {adv['name']} [antigravity:{adv.get('model', 'inherit')}] ===\n{out}")
+        used_tier = tier_override or adv.get("model", "inherit")
+        log(f"=== {adv['name']} [antigravity:{used_tier}] ===\n{out}")
     return results
 
 
 # Example Stage 3: Antigravity-hosted Judges (external CLI judges run via run_council_panelist)
-async def stage3_tribunal(spec: str, diffs_and_logs: str, config: dict | None = None):
+async def stage3_tribunal(
+    spec: str,
+    diffs_and_logs: str,
+    config: dict | None = None,
+    tier_override: str | None = None,
+    panel_mode: str = "full",
+):
     phase("Stage 3: 三堂会审 (Antigravity 评审官)")
 
-    judges = _antigravity_members(config, "tribunal")
+    judges = _antigravity_members(config, "tribunal", panel_mode=panel_mode)
     if not judges:
-        log("No Antigravity judges enabled (all judges delegated to external CLIs).")
+        log("No Antigravity judges scheduled (delegated to external CLIs).")
         return []
 
     verdict_schema = {
@@ -105,10 +125,11 @@ async def stage3_tribunal(spec: str, diffs_and_logs: str, config: dict | None = 
             ),
             schema=verdict_schema,
             role=j["name"],
-            **_agent_model_kwargs(j.get("model")),
+            **_agent_model_kwargs(tier_override or j.get("model")),
         ),
     )
 
     for j, v in zip(judges, verdicts):
-        log(f"=== {j['name']} [antigravity:{j.get('model', 'inherit')}]: {v['verdict']} ===\n{v['summary']}")
+        used_tier = tier_override or j.get("model", "inherit")
+        log(f"=== {j['name']} [antigravity:{used_tier}]: {v['verdict']} ===\n{v['summary']}")
     return verdicts

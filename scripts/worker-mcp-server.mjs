@@ -26,7 +26,7 @@ const PLUGIN_ROOT = path.resolve(__dirname, "..");
 
 const SERVER_INFO = {
   name: "council-workers-bridge",
-  version: "2.1.0",
+  version: "2.2.0",
 };
 
 const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
@@ -69,6 +69,47 @@ const CODEBUDDY_PERMS = ["bypass", "acceptEdits", "plan"];
 const CODEX_SANDBOXES = ["workspace-write", "read-only", "danger-full-access"];
 const CODEX_REASONING = ["", "low", "medium", "high"];
 const DSH_PERMS = ["workspace-write", "read-only", "full-access"];
+const ROUTING_MODES = ["manual", "auto"];
+const ROUTING_WORKERS = ["default", "codebuddy", "codex", "dsh"];
+const ADVISORY_MODES = ["skip", "light", "full"];
+const TRIBUNAL_MODES = ["light", "full"];
+
+const DEFAULT_ROUTING = {
+  mode: "manual",
+  allow_per_work_order_override: true,
+  tiers: {
+    L1: {
+      advisory_mode: "light",
+      advisory_tier: "flash",
+      worker: "default",
+      worker_model: "",
+      codex_reasoning: "low",
+      tribunal_mode: "light",
+      tribunal_tier: "flash",
+      max_rework_rounds: 1,
+    },
+    L2: {
+      advisory_mode: "full",
+      advisory_tier: "inherit",
+      worker: "default",
+      worker_model: "",
+      codex_reasoning: "medium",
+      tribunal_mode: "full",
+      tribunal_tier: "inherit",
+      max_rework_rounds: 2,
+    },
+    L3: {
+      advisory_mode: "full",
+      advisory_tier: "pro",
+      worker: "default",
+      worker_model: "",
+      codex_reasoning: "high",
+      tribunal_mode: "full",
+      tribunal_tier: "pro",
+      max_rework_rounds: 3,
+    },
+  },
+};
 
 const DEFAULT_ADVISORY_MEMBERS = [
   {
@@ -126,6 +167,7 @@ const DEFAULT_TRIBUNAL_MEMBERS = [
 
 const DEFAULT_CONFIG = {
   version: 2,
+  routing: DEFAULT_ROUTING,
   advisory: {
     members: DEFAULT_ADVISORY_MEMBERS,
   },
@@ -266,6 +308,37 @@ function migrateV1Members(section, defaults, keyMap) {
   }));
 }
 
+function normalizeRoutingTier(rawTier, defTier) {
+  const t = rawTier ?? {};
+  return {
+    advisory_mode: pickEnum(t.advisory_mode, ADVISORY_MODES, defTier.advisory_mode),
+    advisory_tier: pickEnum(t.advisory_tier, MODEL_TIERS, defTier.advisory_tier),
+    worker: pickEnum(t.worker, ROUTING_WORKERS, defTier.worker),
+    worker_model: cleanString(t.worker_model, defTier.worker_model, 128),
+    codex_reasoning: pickEnum(t.codex_reasoning, CODEX_REASONING, defTier.codex_reasoning),
+    tribunal_mode: pickEnum(t.tribunal_mode, TRIBUNAL_MODES, defTier.tribunal_mode),
+    tribunal_tier: pickEnum(t.tribunal_tier, MODEL_TIERS, defTier.tribunal_tier),
+    max_rework_rounds: clampInt(t.max_rework_rounds, 0, 5, defTier.max_rework_rounds),
+  };
+}
+
+function normalizeRouting(rawRouting = {}) {
+  const r = rawRouting ?? {};
+  const tiers = r.tiers ?? {};
+  return {
+    mode: pickEnum(r.mode, ROUTING_MODES, DEFAULT_ROUTING.mode),
+    allow_per_work_order_override:
+      r.allow_per_work_order_override !== undefined
+        ? Boolean(r.allow_per_work_order_override)
+        : DEFAULT_ROUTING.allow_per_work_order_override,
+    tiers: {
+      L1: normalizeRoutingTier(tiers.L1, DEFAULT_ROUTING.tiers.L1),
+      L2: normalizeRoutingTier(tiers.L2, DEFAULT_ROUTING.tiers.L2),
+      L3: normalizeRoutingTier(tiers.L3, DEFAULT_ROUTING.tiers.L3),
+    },
+  };
+}
+
 function normalizeConfig(raw = {}) {
   const adv = raw?.advisory ?? {};
   const w = raw?.worker ?? {};
@@ -296,6 +369,7 @@ function normalizeConfig(raw = {}) {
 
   const normalized = {
     version: 2,
+    routing: normalizeRouting(raw?.routing),
     advisory: {
       members: normalizeMembers(advMembersRaw, DEFAULT_ADVISORY_MEMBERS, "advisor"),
     },
@@ -371,8 +445,13 @@ function formatConfigSummary(cfg) {
   const wCfg = cfg.worker[defW];
   const wModel = wCfg?.model || "(CLI 默认)";
   const enabledWorkers = WORKER_IDS.filter((id) => cfg.worker[id]?.enabled).join(", ");
+  const routingLabel =
+    cfg.routing?.mode === "auto"
+      ? `主控官自适应 (auto${cfg.routing.allow_per_work_order_override ? ", 支持按子工单定级" : ""})`
+      : "手动固定 (manual)";
   return [
     `Council Workers 当前配置 (${CONFIG_PATH}):`,
+    `- 调度模式: ${routingLabel}`,
     `- 阶段 1 参谋团: ${formatMembersBrief(cfg.advisory.members)}`,
     `- 阶段 2 默认力工: ${defW} (模型: ${wModel}) | 已启用力工: ${enabledWorkers}`,
     `- 阶段 3 三堂会审 (最大返工 ${cfg.tribunal.max_rework_rounds} 轮): ${formatMembersBrief(cfg.tribunal.members)}`,
@@ -828,6 +907,11 @@ const TOOLS = [
           type: "string",
           description: "Optional model ID override. If omitted, uses the member's model or falls back to that CLI's configured model.",
         },
+        reasoning_effort: {
+          type: "string",
+          enum: CODEX_REASONING,
+          description: "Optional reasoning effort override for Codex panelists ('low', 'medium', 'high'). Defaults to worker.codex.reasoning_effort.",
+        },
         workdir: {
           type: "string",
           description: "Absolute path to the repository or worktree for read-only codebase inspection.",
@@ -1257,13 +1341,18 @@ async function handleToolCall(name, args = {}) {
 
       let res;
       let parsed;
+      let effectiveReasoning = "";
 
       if (provider === "codex") {
         const codexCfg = fullCfg.worker.codex;
+        effectiveReasoning =
+          args.reasoning_effort !== undefined
+            ? pickEnum(args.reasoning_effort, CODEX_REASONING, "")
+            : codexCfg.reasoning_effort;
         const codexArgs = ["exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only"];
         if (model) codexArgs.push("--model", model);
-        if (codexCfg.reasoning_effort) {
-          codexArgs.push("-c", `model_reasoning_effort="${codexCfg.reasoning_effort}"`);
+        if (effectiveReasoning) {
+          codexArgs.push("-c", `model_reasoning_effort="${effectiveReasoning}"`);
         }
         codexArgs.push("-");
         res = await runSubprocess({
@@ -1318,6 +1407,7 @@ async function handleToolCall(name, args = {}) {
         member_name: member?.name ?? `${provider} panelist`,
         provider,
         model: model || "(default)",
+        ...(provider === "codex" && effectiveReasoning ? { reasoning_effort: effectiveReasoning } : {}),
         read_only: true,
         workdir,
         exitCode: res.exitCode,

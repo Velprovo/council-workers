@@ -332,6 +332,61 @@ body {
   gap: 3px;
 }
 
+.segmented-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 280px;
+}
+
+.routing-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.routing-tiers {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 820px) {
+  .routing-tiers {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.tier-card {
+  background: var(--bg-2);
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tier-card.tier-l3 {
+  border-color: var(--info-bd);
+}
+
+.tier-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tier-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tier-sub {
+  font-size: 11px;
+  color: var(--fg-3);
+}
+
 .seg-btn {
   appearance: none;
   border: 1px solid transparent;

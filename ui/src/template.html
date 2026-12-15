@@ -40,6 +40,29 @@
           <div id="health-notes" class="health-notes" hidden></div>
         </section>
 
+        <!-- Adaptive Orchestrator Routing -->
+        <section class="section" aria-labelledby="sec-routing">
+          <div class="section-head">
+            <div>
+              <h2 id="sec-routing" class="section-title">总控调度模式</h2>
+              <span id="routing-desc" class="meta-text">手动模式严格按下方配置运行；自适应模式由主控官分析任务难度后按 L1/L2/L3 自动选型与调强度</span>
+            </div>
+          </div>
+
+          <div class="routing-mode-bar">
+            <div id="routing-mode-group" class="segmented segmented-2" role="radiogroup" aria-label="总控调度模式">
+              <button type="button" class="seg-btn" data-routing-mode="manual" role="radio" aria-checked="true">手动固定</button>
+              <button type="button" class="seg-btn" data-routing-mode="auto" role="radio" aria-checked="false">主控官自适应</button>
+            </div>
+            <label id="routing-per-wo-wrap" class="checkbox-row" hidden>
+              <input id="routing-per-wo" type="checkbox" />
+              <span>允许同项目按子工单分别定级（如脚手架走 L1，核心逻辑走 L3）</span>
+            </label>
+          </div>
+
+          <div id="routing-auto-body" class="routing-tiers" hidden></div>
+        </section>
+
         <!-- Stage 1: Advisory Panel -->
         <section class="section" aria-labelledby="sec-adv">
           <div class="section-head">

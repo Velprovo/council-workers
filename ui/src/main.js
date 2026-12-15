@@ -4,7 +4,7 @@ import {
   applyHostStyleVariables,
 } from "@modelcontextprotocol/ext-apps";
 
-const app = new App({ name: "Council Workers Config", version: "2.1.0" }, {});
+const app = new App({ name: "Council Workers Config", version: "2.2.0" }, {});
 
 const state = {
   config: null,
@@ -398,7 +398,215 @@ function renderMemberList(stage) {
   });
 }
 
+const TIER_META = [
+  { key: "L1", title: "L1 简单", sub: "单文件修改、小脚本、文案/小功能" },
+  { key: "L2", title: "L2 中等", sub: "常规多文件功能、标准前后端联调" },
+  { key: "L3", title: "L3 困难", sub: "并发/状态机、复杂重构、疑难排障" },
+];
+
+function renderRoutingSection() {
+  const cfg = state.config;
+  if (!cfg || !cfg.routing) return;
+  const routing = cfg.routing;
+  const isAuto = routing.mode === "auto";
+
+  for (const btn of $("routing-mode-group").querySelectorAll(".seg-btn")) {
+    btn.setAttribute("aria-checked", String(btn.dataset.routingMode === routing.mode));
+  }
+  $("routing-per-wo-wrap").hidden = !isAuto;
+  $("routing-per-wo").checked = Boolean(routing.allow_per_work_order_override);
+
+  const container = $("routing-auto-body");
+  container.hidden = !isAuto;
+  if (!isAuto) return;
+
+  container.innerHTML = "";
+  const tiers = getTierList();
+
+  for (const meta of TIER_META) {
+    const t = routing.tiers[meta.key];
+    if (!t) continue;
+
+    const card = document.createElement("article");
+    card.className = `tier-card tier-${meta.key.toLowerCase()}`;
+
+    const head = document.createElement("div");
+    head.className = "tier-head";
+    const h3 = document.createElement("h3");
+    h3.className = "tier-title";
+    h3.textContent = meta.title;
+    const sub = document.createElement("span");
+    sub.className = "tier-sub";
+    sub.textContent = meta.sub;
+    head.appendChild(h3);
+    head.appendChild(sub);
+    card.appendChild(head);
+
+    const grid = document.createElement("div");
+    grid.className = "form-grid";
+
+    // Row 1: Advisory mode + tier
+    const r1 = document.createElement("div");
+    r1.className = "form-row-2";
+    r1.appendChild(
+      buildSelectField(
+        "参谋模式",
+        [
+          { value: "skip", label: "跳过" },
+          { value: "light", label: "精简 1 人" },
+          { value: "full", label: "全员参与" },
+        ],
+        t.advisory_mode,
+        (val) => {
+          t.advisory_mode = val;
+          scheduleSave();
+        },
+      ),
+    );
+    r1.appendChild(
+      buildSelectField("参谋档位", tiers, t.advisory_tier, (val) => {
+        t.advisory_tier = val;
+        scheduleSave();
+      }),
+    );
+    grid.appendChild(r1);
+
+    // Row 2: Worker + Codex reasoning
+    const r2 = document.createElement("div");
+    r2.className = "form-row-2";
+    const modelInputWrap = document.createElement("label");
+    modelInputWrap.className = "field";
+    const modelLbl = document.createElement("span");
+    modelLbl.className = "field-label";
+    modelLbl.textContent = "力工模型覆盖（留空走默认）";
+    const modelInput = document.createElement("input");
+    modelInput.type = "text";
+    modelInput.value = t.worker_model || "";
+    modelInput.placeholder = "留空沿用该力工默认模型";
+    modelInput.autocomplete = "off";
+    const applyDl = (w) => {
+      const target = w === "default" ? cfg.worker.default_worker : w;
+      const dlId = getDatalistId(target);
+      if (dlId) modelInput.setAttribute("list", dlId);
+      else modelInput.removeAttribute("list");
+    };
+    applyDl(t.worker);
+    modelInput.addEventListener("input", () => {
+      t.worker_model = modelInput.value.trim();
+      scheduleSave();
+    });
+    modelInputWrap.appendChild(modelLbl);
+    modelInputWrap.appendChild(modelInput);
+
+    r2.appendChild(
+      buildSelectField(
+        "指定力工",
+        [
+          { value: "default", label: "跟随默认力工" },
+          { value: "codebuddy", label: "CodeBuddy" },
+          { value: "codex", label: "Codex CLI" },
+          { value: "dsh", label: "DSH" },
+        ],
+        t.worker,
+        (val) => {
+          t.worker = val;
+          applyDl(val);
+          scheduleSave();
+        },
+      ),
+    );
+    r2.appendChild(
+      buildSelectField(
+        "推理强度 (Codex)",
+        [
+          { value: "", label: "CLI 默认" },
+          { value: "low", label: "low" },
+          { value: "medium", label: "medium" },
+          { value: "high", label: "high" },
+        ],
+        t.codex_reasoning ?? "",
+        (val) => {
+          t.codex_reasoning = val;
+          scheduleSave();
+        },
+      ),
+    );
+    grid.appendChild(r2);
+    grid.appendChild(modelInputWrap);
+
+    // Row 3: Tribunal mode + tier
+    const r3 = document.createElement("div");
+    r3.className = "form-row-2";
+    r3.appendChild(
+      buildSelectField(
+        "会审模式",
+        [
+          { value: "light", label: "精简 1 人" },
+          { value: "full", label: "全员会审" },
+        ],
+        t.tribunal_mode,
+        (val) => {
+          t.tribunal_mode = val;
+          scheduleSave();
+        },
+      ),
+    );
+    r3.appendChild(
+      buildSelectField("会审档位", tiers, t.tribunal_tier, (val) => {
+        t.tribunal_tier = val;
+        scheduleSave();
+      }),
+    );
+    grid.appendChild(r3);
+
+    // Row 4: Max rework rounds
+    const reworkField = document.createElement("label");
+    reworkField.className = "inline-field";
+    const reworkLbl = document.createElement("span");
+    reworkLbl.className = "field-label";
+    reworkLbl.textContent = "最大返工轮次";
+    const reworkInput = document.createElement("input");
+    reworkInput.type = "number";
+    reworkInput.min = "0";
+    reworkInput.max = "5";
+    reworkInput.step = "1";
+    reworkInput.className = "input-compact";
+    reworkInput.value = String(t.max_rework_rounds);
+    reworkInput.addEventListener("input", () => {
+      t.max_rework_rounds = Number(reworkInput.value);
+      scheduleSave();
+    });
+    reworkField.appendChild(reworkLbl);
+    reworkField.appendChild(reworkInput);
+    grid.appendChild(reworkField);
+
+    card.appendChild(grid);
+    container.appendChild(card);
+  }
+}
+
+function buildSelectField(labelText, options, currentVal, onChange) {
+  const wrap = document.createElement("label");
+  wrap.className = "field";
+  const lbl = document.createElement("span");
+  lbl.className = "field-label";
+  lbl.textContent = labelText;
+  const sel = document.createElement("select");
+  for (const opt of options) {
+    const o = document.createElement("option");
+    o.value = opt.value;
+    o.textContent = opt.label;
+    sel.appendChild(o);
+  }
+  sel.value = currentVal;
+  sel.addEventListener("change", () => onChange(sel.value));
+  wrap.appendChild(lbl);
+  wrap.appendChild(sel);
+  return wrap;
+}
+
 function renderAll() {
+  renderRoutingSection();
   renderWorkersSection();
   renderMemberList("advisory");
   renderMemberList("tribunal");
@@ -651,6 +859,21 @@ async function resetDefaults() {
 }
 
 function bindEvents() {
+  for (const btn of $("routing-mode-group").querySelectorAll(".seg-btn")) {
+    btn.addEventListener("click", () => {
+      if (!state.config?.routing) return;
+      state.config.routing.mode = btn.dataset.routingMode;
+      renderRoutingSection();
+      scheduleSave();
+    });
+  }
+
+  $("routing-per-wo").addEventListener("change", () => {
+    if (!state.config?.routing) return;
+    state.config.routing.allow_per_work_order_override = $("routing-per-wo").checked;
+    scheduleSave();
+  });
+
   for (const btn of $("default-worker-group").querySelectorAll(".seg-btn")) {
     btn.addEventListener("click", () => {
       for (const b of $("default-worker-group").querySelectorAll(".seg-btn")) {
