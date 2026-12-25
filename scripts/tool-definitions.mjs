@@ -189,7 +189,7 @@ export const TOOLS = [
         reasoning_effort: {
           type: "string",
           enum: CODEX_REASONING,
-          description: "Optional reasoning effort override for Codex panelists ('low', 'medium', 'high'). Defaults to worker.codex.reasoning_effort.",
+          description: "Optional reasoning effort override for Codex panelists ('low', 'medium', 'high', 'xhigh', 'max', 'ultra'). Defaults to worker.codex.reasoning_effort.",
         },
         workdir: {
           type: "string",
@@ -309,7 +309,7 @@ export const TOOLS = [
         reasoning_effort: {
           type: "string",
           enum: CODEX_REASONING,
-          description: "Optional reasoning effort override ('low', 'medium', 'high'). Defaults to council-config.json.",
+          description: "Optional reasoning effort override ('low', 'medium', 'high', 'xhigh', 'max', 'ultra'). Defaults to council-config.json.",
         },
         session_id: {
           type: "string",

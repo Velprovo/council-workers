@@ -89,9 +89,9 @@ function getTierList() {
 }
 
 function getExternalPresets(provider) {
-  if (provider === "codebuddy") return state.presets?.codebuddy_models ?? ["deepseek-v4.1-flash", "glm-5.3"];
-  if (provider === "codex") return state.presets?.codex_models ?? ["", "gpt-5.3-codex", "gpt-5.4", "o3"];
-  if (provider === "dsh") return state.presets?.dsh_models ?? ["", "deepseek-flash", "deepseek-v4-pro", "deepseek-reasoner", "deepseek-chat"];
+  if (provider === "codebuddy") return state.presets?.codebuddy_models ?? ["deepseek-v4.1-flash", "deepseek-v4-pro", "glm-5.4", "glm-5.3", "kimi-k3.2-flash", "qwen4-max"];
+  if (provider === "codex") return state.presets?.codex_models ?? ["", "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6.1-sol"];
+  if (provider === "dsh") return state.presets?.dsh_models ?? ["", "deepseek-v4.1-flash", "deepseek-v4-pro", "deepseek-flash", "deepseek-reasoner", "deepseek-chat"];
   return [];
 }
 
@@ -134,13 +134,17 @@ function populateWorkerPresets(listId, rowId, inputId, models, emptyLabel) {
   dl.innerHTML = "";
   row.innerHTML = "";
 
+  // Put ALL discovered models in the datalist dropdown
   for (const m of models) {
     if (m) {
       const opt = document.createElement("option");
       opt.value = m;
       dl.appendChild(opt);
     }
+  }
 
+  // Keep quick-select chips compact (first 6 items)
+  for (const m of models.slice(0, 6)) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "preset-btn";
@@ -367,7 +371,7 @@ function renderMemberList(stage) {
         if (presets.length > 0) {
           const presetRow = document.createElement("div");
           presetRow.className = "preset-row";
-          for (const m of presets) {
+          for (const m of presets.slice(0, 6)) {
             const pBtn = document.createElement("button");
             pBtn.type = "button";
             pBtn.className = `preset-btn${(member.model || "") === m ? " is-active" : ""}`;
@@ -595,6 +599,9 @@ function renderRoutingSection() {
           { value: "low", label: "low" },
           { value: "medium", label: "medium" },
           { value: "high", label: "high" },
+          { value: "xhigh", label: "xhigh" },
+          { value: "max", label: "max" },
+          { value: "ultra", label: "ultra" },
         ],
         t.codex_reasoning ?? "",
         (val) => {

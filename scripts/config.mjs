@@ -31,7 +31,7 @@ const PANEL_PROVIDERS = ["antigravity", "codex", "codebuddy", "dsh"];
 export const EXTERNAL_PANEL_PROVIDERS = ["codex", "codebuddy", "dsh"];
 export const CODEBUDDY_PERMS = ["bypass", "acceptEdits", "plan"];
 export const CODEX_SANDBOXES = ["workspace-write", "read-only", "danger-full-access"];
-export const CODEX_REASONING = ["", "low", "medium", "high"];
+export const CODEX_REASONING = ["", "low", "medium", "high", "xhigh", "max", "ultra"];
 export const DSH_PERMS = ["workspace-write", "read-only", "full-access"];
 const ROUTING_MODES = ["manual", "auto"];
 const ROUTING_WORKERS = ["default", ...WORKER_IDS];
@@ -182,22 +182,44 @@ export const MODEL_PRESETS = {
   ],
   codebuddy_models: [
     "deepseek-v4.1-flash",
+    "deepseek-v4-pro",
+    "glm-5.4",
     "glm-5.3",
+    "glm-5.3-flash",
+    "kimi-k3.2-flash",
+    "kimi-k3.1-pro",
+    "qwen4-max",
+    "minimax-m4",
+    "minimax-m4-highspeed",
+    "hy4.1-flash",
     "deepseek-v3.2",
     "claude-sonnet-4-5",
   ],
   codex_models: [
     "",
-    "gpt-5.3-codex",
+    "gpt-6.3-astra",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    "gpt-6.1-terra",
+    "gpt-6.1-sol",
+    "gpt-6-astra",
+    "gpt-6-sol",
     "gpt-5.4",
     "o3",
   ],
   dsh_models: [
     "",
-    "deepseek-flash",
+    "deepseek-v4.1-flash",
     "deepseek-v4-pro",
+    "deepseek-v4-flash",
+    "deepseek-flash",
     "deepseek-reasoner",
     "deepseek-chat",
+    "glm-5.4",
+    "glm-5.3",
+    "kimi-k3.2-flash",
+    "qwen4-max",
+    "minimax-m4",
   ],
 };
 

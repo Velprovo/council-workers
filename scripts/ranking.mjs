@@ -16,7 +16,7 @@ export function normalizeSelection(raw = selectionDefaults) {
   const normalized = models.map(m => {
     if (!m || !["codex", "codebuddy", "dsh"].includes(m.worker) ||
         typeof m.model !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,127}$/.test(m.model) ||
-        !(m.worker === "codex" ? ["", "low", "medium", "high"] : [""]).includes(m.effort ?? "") ||
+        !(m.worker === "codex" ? ["", "low", "medium", "high", "xhigh", "max", "ultra"] : [""]).includes(m.effort ?? "") ||
         (m.enabled !== undefined && typeof m.enabled !== "boolean") ||
         !boundedText(m.note ?? "", 180) || !boundedText(m.strengths ?? "", 80) ||
         !boundedText(m.slug ?? "", 160) || !/^[a-zA-Z0-9._-]*$/.test(m.slug ?? "")) {

@@ -1,6 +1,7 @@
 import {
-  CONFIG_PATH, MODEL_PRESETS, formatConfigSummary, readSavedConfig, resetConfig, updateConfig,
+  CONFIG_PATH, formatConfigSummary, readSavedConfig, resetConfig, updateConfig,
 } from "./config.mjs";
+import { getLiveModelPresets } from "./model-presets.mjs";
 import { compareDecision, decisionStatus, rememberDecision } from "./decisions.mjs";
 import { modelData, recordOutcome, syncCatalog } from "./model-data.mjs";
 import { assessTask } from "./assessment.mjs";
@@ -20,7 +21,7 @@ function structured(data, text = JSON.stringify(data, null, 2)) {
 
 function persistConfig(action, patch) {
   const saved = action === "reset"
-    ? { ...resetConfig(), presets: MODEL_PRESETS, decision: decisionStatus() }
+    ? { ...resetConfig(), presets: getLiveModelPresets(), decision: decisionStatus() }
     : { config: updateConfig(patch) };
   return structured({ ok: true, ...saved, configPath: CONFIG_PATH, savedAt: new Date().toISOString() });
 }
@@ -65,7 +66,7 @@ async function dispatch(name, args) {
     case "open_council_config":
     case "get_council_config": {
       const config = readSavedConfig();
-      const data = { config, configPath: CONFIG_PATH, presets: MODEL_PRESETS, decision: decisionStatus() };
+      const data = { config, configPath: CONFIG_PATH, presets: getLiveModelPresets(), decision: decisionStatus() };
       if (name === "open_council_config") {
         return structured({ ...data, serverVersion: SERVER_INFO.version }, formatConfigSummary(config));
       }
