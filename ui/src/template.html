@@ -29,6 +29,7 @@
             <button id="tab-routing" type="button" class="tab-btn" role="tab" data-tab="routing" aria-selected="true">总控与路由</button>
             <button id="tab-roles" type="button" class="tab-btn" role="tab" data-tab="roles" aria-selected="false">角色编排</button>
             <button id="tab-workers" type="button" class="tab-btn" role="tab" data-tab="workers" aria-selected="false">力工与榜单</button>
+            <button id="tab-runs" type="button" class="tab-btn" role="tab" data-tab="runs" aria-selected="false">运行看板</button>
             <button id="tab-auth" type="button" class="tab-btn" role="tab" data-tab="auth" aria-selected="false">认证与连接</button>
           </div>
           <button id="tab-all" type="button" class="tab-btn tab-all-btn" role="tab" data-tab="all" aria-selected="false">全部展开</button>
@@ -343,6 +344,35 @@
           <span>当前为「手动固定」调度模式，切换到「主控官自适应」后可启用力工模型榜单与智能选型。</span>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-jump-auto">前往调度设置</button>
         </div>
+
+        <!-- Tab: Runs & Worktrees -->
+        <section class="section panel-box" id="runs-panel" aria-labelledby="sec-runs" data-tab-panel="runs">
+          <div class="section-head">
+            <div>
+              <h2 id="sec-runs" class="section-title">运行看板与残留工作树</h2>
+              <span class="meta-text">外部账本追踪工单状态与门禁结果（不保存源码、提示词或密钥），并支持安全清理临时工作树。</span>
+            </div>
+            <div class="section-controls">
+              <span id="runs-updated" class="meta-text">点击切换或刷新加载</span>
+              <button id="btn-runs-refresh" type="button" class="btn btn-secondary btn-sm">刷新看板</button>
+            </div>
+          </div>
+          <div id="runs-message" role="status" hidden></div>
+
+          <div class="runs-group">
+            <div class="section-head">
+              <h3 class="subsection-title">磁盘上的临时 Worktree <span id="worktrees-count" class="badge badge-muted">0 个</span></h3>
+            </div>
+            <div id="worktrees-list" class="runs-list"></div>
+          </div>
+
+          <div class="runs-group">
+            <div class="section-head">
+              <h3 class="subsection-title">最近工单账本 <span id="runs-count" class="badge badge-muted">0 条</span></h3>
+            </div>
+            <div id="runs-list" class="runs-list"></div>
+          </div>
+        </section>
 
         <!-- Tab: Auth & Connections -->
         <section class="section panel-box" aria-labelledby="sec-health" data-tab-panel="auth">

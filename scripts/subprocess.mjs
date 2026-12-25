@@ -82,7 +82,7 @@ function captureStream(stream) {
   return () => ({ text: Buffer.concat(chunks, bytes).toString("utf8"), truncated });
 }
 
-export function runSubprocess({ bin, args = [], cwd, env, stdinText, timeoutSec = DEFAULT_TIMEOUT_SEC }) {
+export function runSubprocess({ bin, args = [], cwd, env, stdinText, timeoutSec = DEFAULT_TIMEOUT_SEC, verbatim = false }) {
   const signal = requestSignal.getStore();
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
@@ -101,7 +101,7 @@ export function runSubprocess({ bin, args = [], cwd, env, stdinText, timeoutSec 
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
       detached: !isWin,
-      windowsVerbatimArguments: needsCmdWrapper,
+      windowsVerbatimArguments: needsCmdWrapper || (isWin && verbatim),
     });
 
     const readStdout = captureStream(child.stdout);

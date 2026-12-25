@@ -30,7 +30,7 @@ If the user asks to visually inspect or edit models, roles, providers, or adapti
 ## Step 0.5: Resolve the council roster and worker
 
 1. In manual mode call `resolve_council_route({})`. This keeps the configured worker and all enabled roles.
-2. In auto mode estimate the requested tier from concrete evidence. Send `resolve_council_route({tier, task_profile})` for each new project. Only use declared categories. Do not paste prompts, secrets, source text or paths into the profile.
+2. In auto mode estimate the requested tier from concrete evidence. Send `resolve_council_route({tier, task_profile, repo_dir})` for each new project (passing `repo_dir` loads an optional repository `.council.json` policy for `min_tier`, `verify_commands`, and `forbidden_files`). Only use declared categories. Do not paste prompts, secrets, source text or paths into the profile.
    - **L0 极简** is optional. Only request it if `routing.l0_enabled` and all the fast-path conditions below hold. A qualifying L1 can also be selected for L0 by the server.
    - **L1 简单** for a small single-file change, utility or style tweak.
    - **L2 中等** for a typical multi-file feature, integration or moderate refactor.
@@ -103,6 +103,15 @@ When a successful first worker response includes `rating_receipt`, retain it wit
 
 ---
 
+## Stage 2.5: 确定性验证门禁 (Zero-LLM Gate Before Tribunal)
+
+Before spending tokens on Stage 3 judges, run `verify_worktree_gate({ workdir, base_commit, owned_files, forbidden_files, commands })` (it automatically merges optional `<repo>/.council.json` policy):
+1. Checks every changed/untracked file against `owned_files` and `forbidden_files` (e.g. locked frontend/CSS files). Any boundary violation fails the gate immediately.
+2. Runs the declared verification commands (`lint` / `typecheck` / `test`) and records real exit codes and output tails in `runs.json`.
+3. **If `passed` is `false`**: do NOT convene the tribunal yet. Feed the exact violation list or failing command logs directly back to the same worker via its saved `session_id` to fix, then re-run `verify_worktree_gate`. Only proceed to Stage 3 once the gate is green (or report the blocker if the retry cap is reached).
+
+---
+
 ## Stage 3: 异构三堂会审与测试驱动返工 (Multi-Model Tribunal & Fail-to-Pass Rework)
 
 1. **Gather Ground-Truth Evidence**:
@@ -119,7 +128,7 @@ When a successful first worker response includes `rating_receipt`, retain it wit
      - Every `blocker` or `major` logic defect MUST state a concrete reproducing input/scenario (not vague concern).
 3. **Verdict & Fail-to-Pass Rework Loop**:
    - Require at least one scheduled judge and a valid verdict from every scheduled judge. Missing, failed, incomplete, or contradictory results block acceptance. Retry the affected review or report the blocker. Any blocker or major issue requires `REJECT`.
-   - **All scheduled judges `PASS`**: Ensure all reviewed files are included in the integration, including staged and new files. A branch merge alone omits uncommitted changes. Run final integration tests, then call `cleanup_worktree` with the matching branch and default `force=false`. Preserve the worktree on failure. Only force cleanup if the user explicitly requests discarding that work. Summarize the outcome, verification, participants and routing tier when applicable.
+   - **All scheduled judges `PASS`**: Prefer `integrate_worktree({ repo_dir, worktree_path, base_commit, commit_message, verify_commands, cleanup: true })` to atomically snapshot all reviewed changes (including uncommitted and new files), squash-merge into the clean main repo, run post-integration verification (automatically rolling back and preserving the worktree on failure), and clean up the worktree and branch once committed and verified. Never force-clean an unmerged worktree unless the user explicitly asks to discard that work. Summarize the outcome, verification, participants and routing tier when applicable.
    - **Any `REJECT`**: Compile actionable fix items across all judges and resume the same worker with its saved `session_id` using the **Test-Driven Defect Gate (Red → Minimal Fix → Green)**:
      1. First add/update a targeted unit test that reproduces the reported defect and fails (Red).
      2. Apply the minimal, scoped patch to fix the root cause without over-engineering or touching forbidden files.

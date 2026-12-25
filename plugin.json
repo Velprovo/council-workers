@@ -1,13 +1,13 @@
 {
   "name": "council-workers",
   "displayName": "Council + Multi-CLI Workers",
-  "version": "2.5.0",
-  "description": "Heterogeneous multi-model orchestration with adaptive L0–L3 complexity routing, optional Gemini Decision 2 comparisons, worker scoring by model and reasoning effort and a native visual MCP App config panel: mix Gemini, ChatGPT (Codex CLI), CodeBuddy, and DeepSeek DSH across advisors, isolated-worktree workers, and tribunal judges.",
+  "version": "2.6.0",
+  "description": "Heterogeneous multi-model orchestration with deterministic verification gates, atomic worktree integration, persistent run ledger & orphan cleanup dashboard, optional .council.json policy, adaptive L0–L3 complexity routing, Gemini Decision 2 comparisons, worker scoring and a native visual MCP App config panel.",
   "suggestedPrompts": [
-    "打开 Council 配置面板修改调度模式、参谋团、力工与三堂会审模型",
-    "使用联合参谋+力工分工流程开发这个功能",
+    "打开 Council 配置面板修改调度模式、运行看板与力工模型",
+    "使用联合参谋+门禁+力工分工流程开发这个功能",
+    "查看当前 Council 运行账本和残留工作树",
     "检查 CodeBuddy / Codex / DSH 环境状态",
-    "打开 Council 配置面板查看力工模型榜单与智能选型",
     "用多模型三堂会审模式审查当前分支的改动"
   ]
 }

@@ -7,8 +7,9 @@ import {
 import { createRanking } from "./ranking.js";
 import { createDecisionPanel } from "./decisions.js";
 import { createConnections } from "./connections.js";
+import { createRunsPanel } from "./runs.js";
 
-const app = new App({ name: "Council Workers Config", version: "2.5.0" }, {});
+const app = new App({ name: "Council Workers Config", version: "2.6.0" }, {});
 
 const state = {
   config: null,
@@ -416,11 +417,13 @@ const TIER_META = [
 
 const ranking = createRanking({ get: $, state, app, extractStructured, scheduleSave, document });
 const decisions = createDecisionPanel({ get: $, state, app, extractStructured, scheduleSave, formatClock });
+const runs = createRunsPanel({ get: $, app, extractStructured, formatClock, document });
 
 const TAB_BUTTONS = [
   ["routing", "tab-routing"],
   ["roles", "tab-roles"],
   ["workers", "tab-workers"],
+  ["runs", "tab-runs"],
   ["auth", "tab-auth"],
   ["all", "tab-all"],
 ];
@@ -440,6 +443,9 @@ function setActiveTab(tab) {
   for (const [key, id] of TAB_BUTTONS) {
     const btn = $(id);
     if (btn) btn.setAttribute("aria-selected", String(key === tab));
+  }
+  if (tab === "runs" || tab === "all") {
+    runs.refresh();
   }
 }
 

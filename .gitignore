@@ -9,6 +9,7 @@ decision-history.json
 aa-catalog.json
 model-outcomes.json
 model-outcomes.json.lock
+runs.json
 .env
 .env.*
 *.tmp

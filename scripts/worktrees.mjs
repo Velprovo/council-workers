@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { clampInt } from "./config.mjs";
+import { recordRunCleaned, recordWorktreeCreated } from "./runs.mjs";
 import { MAX_BUFFER_BYTES, runSubprocess } from "./subprocess.mjs";
 
 async function runGit(cwd, args, timeoutSec = 30) {
@@ -125,9 +126,17 @@ export async function createWorktree(args) {
     };
   }
   const gitDirRes = await runGit(repoDir, ["rev-parse", "--absolute-git-dir"]);
+  const runId = recordWorktreeCreated({
+    repo_dir: repoDir,
+    worker_name: safeName,
+    worktree_path: worktreePath,
+    branch_name: branchName,
+    base_commit: baseCommit,
+  });
   return {
     text: JSON.stringify(
       {
+        run_id: runId,
         worktree_path: worktreePath,
         branch_name: branchName,
         base_commit: baseCommit,
@@ -187,6 +196,8 @@ export async function cleanupWorktree(args) {
     const delRes = await runGit(repoDir, ["branch", force ? "-D" : "-d", "--", currentBranch], 15);
     branchDeleted = delRes.exitCode === 0 ? true : delRes.stderr.trim() || "Branch deletion failed";
   }
+
+  recordRunCleaned({ worktree_path: wtPath });
 
   return {
     text: JSON.stringify({ removed: wtPath, branchDeleted }, null, 2),

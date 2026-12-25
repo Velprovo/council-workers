@@ -26,6 +26,27 @@ git clone https://github.com/Velprovo/council-workers.git ~/.gemini/config/plugi
 - **Codex CLI (ChatGPT)**：运行 `npm i -g @openai/codex` 安装后执行 `codex login`（或配置 `OPENAI_API_KEY`），即可在面板将参谋、力工或评审官切换为 ChatGPT / Codex CLI。
 - **DSH**：配置 `DEEPSEEK_API_KEY` 或在面板勾选「启用桌面端已保存登录态」。先用 `dsh --profile headless --help` 验证工作入口。模型留空时沿用 CLI 默认值。指定模型时，插件从本地 headless 配置读取服务商与推理设置，通过一次性的 `--patch` 覆盖模型，调用结束后清理。无法识别原配置时会停止派工，避免误换服务商。
 
+## v2.6.0 确定性门禁、原子安全合入与运行看板
+
+这一版吸收了主流多 Agent 编排系统的核心工程实践，在不堆叠多余角色的前提下加固流水线确定性与可观测性：
+
+1. **确定性验证门禁（`verify_worktree_gate`）**：零 LLM 消耗，在拉起三堂会审前先校验改动/未追踪文件是否越过 `owned_files` 或触碰 `forbidden_files`（例如受保护的前端/CSS 目录），再按顺序执行真实构建/测试命令。门禁未通过直接打回原力工修复，避免无效评审开销。
+2. **原子化安全合入（`integrate_worktree`）**：自动校验主仓库干净且 `HEAD` 未漂移，将工作树内全部已审改动（含未提交与新文件）临时快照后 squash 合入主仓库，执行合入后验证。验证或合并失败时自动回滚主仓库并完整保留工作树；提供 `commit_message` 且验证全绿时支持 `cleanup: true` 一并清理临时分支与目录。
+3. **运行账本与「运行看板」标签页（`list_council_runs` / `prune_orphan_worktree`）**：在数据目录持久化轻量 `runs.json`（仅记录仓库名、分支、力工/模型、文件数、门禁状态与时间，不保存源码、提示词或密钥）。面板新增 **「运行看板」** 标签页，可一览最近工单与磁盘临时目录 `council-worktrees` 中的活跃/残留工作树，支持安全清理或强制清理（严格限定在临时目录根内）。
+4. **可选仓库级策略 `.council.json`**：在项目根目录放置可选的 `.council.json` 即可声明该仓库的默认规则，`resolve_council_route`（传入 `repo_dir`）、`verify_worktree_gate` 与 `integrate_worktree` 会自动读取叠加：
+
+```json
+{
+  "verify_commands": ["npm test", "npm run lint"],
+  "owned_files": ["src/server/**", "tests/**"],
+  "forbidden_files": ["src/ui/**", "**/*.css"],
+  "min_tier": "L2",
+  "protected_notes": "UI 由 Gemini 维护"
+}
+```
+
+5. **适配器扩展预留**：`scripts/adapters/` 保持清晰的统一适配器接口，后续如需接入 Claude Code、OpenCode 等 CLI 只需新增适配器文件即可挂载（当前暂不接入未配置的 Claude Code）。
+
 ## v2.5.0 力工模型榜单与智能选型
 
 在「总控调度模式」选择「主控官自适应」，展开后的「力工模型榜单」只影响阶段 2 的新工单。旧配置默认关闭选型，候选为空。已有的参谋、评审、权限、任务风险限制及返工上限保持原样。
@@ -130,6 +151,9 @@ MCP 启动入口仍为 `scripts/worker-mcp-server.mjs`。安装或复制插件�
 | 施工与只读评审的调用流程、结论校验 | `workers.mjs` |
 | 进程启动、输出、超时与进程树终止 | `subprocess.mjs` |
 | 工作树创建、差异检查和清理 | `worktrees.mjs` |
+| 确定性验证门禁与原子化安全合入 | `gate.mjs` |
+| 外部运行账本与残留工作树管理 | `runs.mjs` |
+| 仓库级 `.council.json` 策略加载 | `project-policy.mjs` |
 
 修改 CLI 参数时，分别检查 `workerCommand` 和 `panelistCommand`。评审命令单独构造，避免沿用施工权限或恢复施工会话。修改 CLI 输出解析时，使用脱敏的示例输出在 `tests/adapters.test.mjs` 中补充测试。
 
@@ -138,7 +162,7 @@ MCP 启动入口仍为 `scripts/worker-mcp-server.mjs`。安装或复制插件�
 在仓库根目录运行以下命令。测试使用临时 Git 仓库、模拟 CLI 和模拟面板宿主，不需要模型账号。
 
 ```sh
-node --test tests/adapters.test.mjs tests/bridge.test.mjs tests/decisions.test.mjs tests/ranking.test.mjs tests/panel.test.mjs
+node --test tests/adapters.test.mjs tests/bridge.test.mjs tests/decisions.test.mjs tests/ranking.test.mjs tests/panel.test.mjs tests/gate-runs.test.mjs
 python -m unittest discover -s tests
 ```
 

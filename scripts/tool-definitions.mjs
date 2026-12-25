@@ -6,7 +6,7 @@ import { TIERS } from "./routing.mjs";
 
 export const SERVER_INFO = {
   name: "council-workers-bridge",
-  version: "2.5.0",
+  version: "2.6.0",
 };
 
 export const APP_URI = "ui://council-workers/config.html";
@@ -156,6 +156,7 @@ export const TOOLS = [
         tier: { type: "string", enum: ["L0", ...TIERS], description: "Overall project complexity in auto mode. L0 requires opt-in and a verified trivial task_profile." },
         task_profile: profileSchema,
         work_order_tier: { type: "string", enum: TIERS, description: "Optional Stage 2 override for this work order only." },
+        repo_dir: { type: "string", description: "Optional repository root path to load .council.json project policy (min_tier, verify_commands, forbidden_files)." },
       },
       additionalProperties: false,
     },
@@ -432,6 +433,77 @@ export const TOOLS = [
         },
       },
       required: ["repo_dir", "worktree_path"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "verify_worktree_gate",
+    title: "验证工作树门禁",
+    description:
+      "Deterministic zero-LLM verification gate. Checks changed/untracked files against owned_files and forbidden_files (merged with optional .council.json policy), then executes verification commands. Run this BEFORE convening the tribunal.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        workdir: { type: "string", description: "Absolute path of the worker directory or git worktree." },
+        base_commit: { type: "string", description: "Optional baseline commit. Defaults to recorded create_worktree base or HEAD." },
+        owned_files: { type: "array", items: { type: "string" }, description: "Optional glob patterns the worker is allowed to modify." },
+        forbidden_files: { type: "array", items: { type: "string" }, description: "Optional glob patterns the worker must NOT modify (merged with .council.json)." },
+        commands: { type: "array", items: { type: "string" }, description: "Optional shell verification commands (defaults to .council.json verify_commands)." },
+        allow_spec_md: { type: "boolean", description: "Allow SPEC.md in the diff without triggering boundary violations (defaults to true)." },
+        timeout_seconds: { type: "number", minimum: 5, maximum: 900, description: "Per-command timeout in seconds (defaults to 180)." },
+      },
+      required: ["workdir"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "integrate_worktree",
+    title: "安全合入工作树",
+    description:
+      "Atomically integrate a reviewed council/ worktree (including uncommitted/new files) into the clean main repo via squash merge, run post-integration verification, roll back cleanly on failure while preserving the worktree, and optionally clean up.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        repo_dir: { type: "string", description: "Absolute path to the main Git repository root." },
+        worktree_path: { type: "string", description: "Absolute path of the reviewed council/ worktree." },
+        base_commit: { type: "string", description: "Optional expected baseline commit for drift check." },
+        commit_message: { type: "string", description: "Optional commit message. Required if cleanup=true." },
+        verify_commands: { type: "array", items: { type: "string" }, description: "Optional post-integration verification commands (defaults to .council.json verify_commands)." },
+        skip_verify: { type: "boolean", description: "Skip .council.json verification commands (defaults to false)." },
+        rollback_on_failure: { type: "boolean", description: "Reset repo_dir back to pre-merge HEAD if post-integration verification fails (defaults to true)." },
+        allow_moved_head: { type: "boolean", description: "Allow integration even if repo_dir HEAD moved since base_commit (defaults to false)." },
+        cleanup: { type: "boolean", description: "Remove worktree and council/ branch after successful commit and verification (defaults to false)." },
+        timeout_seconds: { type: "number", minimum: 5, maximum: 900, description: "Per-command verification timeout in seconds (defaults to 180)." },
+      },
+      required: ["repo_dir", "worktree_path"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_council_runs",
+    title: "查看运行账本",
+    description:
+      "List recent tracked Council worktree runs (from runs.json) and any active or orphaned directories currently on disk inside the council-worktrees temp root.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "prune_orphan_worktree",
+    title: "清理残留工作树",
+    description:
+      "Safely remove a worktree directory inside the OS temp council-worktrees root and mark its run entry as cleaned. Refuses paths outside council-worktrees.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        worktree_path: { type: "string", description: "Absolute path inside council-worktrees." },
+        confirm: { type: "boolean", enum: [true], description: "Explicit confirmation to clean this worktree." },
+        repo_dir: { type: "string", description: "Optional parent Git repo path." },
+        force: { type: "boolean", description: "Discard unmerged/dirty contents or remove a detached folder. Defaults to false." },
+      },
+      required: ["worktree_path", "confirm"],
       additionalProperties: false,
     },
   },

@@ -2,6 +2,7 @@ import { createRanking } from "../ui/src/ranking.js";
 import { selectionDefaults } from "../scripts/ranking.mjs";
 import { createDecisionPanel } from "../ui/src/decisions.js";
 import { createConnections } from "../ui/src/connections.js";
+import { createRunsPanel } from "../ui/src/runs.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -115,7 +116,7 @@ async function panel(health, failInitialRead = false, decision = {}) {
     },
   };
   vm.runInNewContext(source, {
-    createRanking, createDecisionPanel, createConnections, App: class { constructor() { return app; } }, document, structuredClone,
+    createRanking, createDecisionPanel, createConnections, createRunsPanel, App: class { constructor() { return app; } }, document, structuredClone,
     setTimeout(fn) { timer = fn; return fn; },
     clearTimeout(fn) { if (fn === timer) timer = null; },
   });

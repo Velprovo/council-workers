@@ -6,6 +6,7 @@ import {
 } from "./config.mjs";
 import { issueReceipt } from "./model-data.mjs";
 import { WORKER_IDS } from "./routing.mjs";
+import { recordWorkerActivity } from "./runs.mjs";
 import { runSubprocess } from "./subprocess.mjs";
 import { collectGitSummary } from "./worktrees.mjs";
 
@@ -60,6 +61,7 @@ export async function runWorker(provider, args) {
   const started = Date.now();
   const { res, parsed } = await execute(provider, command, workdir, args.task, timeoutSec);
   const duration = Date.now() - started;
+  const gitSummary = await collectGitSummary(workdir);
   // JSON omits unsupported fields, preserving each CLI's existing response shape.
   const output = {
     worker: provider,
@@ -76,9 +78,20 @@ export async function runWorker(provider, args) {
     usage: parsed.usage,
     errors: parsed.errors,
     stderr_tail: res.stderr ? res.stderr.slice(-3000) : "",
-    git: await collectGitSummary(workdir),
+    git: gitSummary,
   };
   const failed = res.exitCode !== 0 || res.timedOut || (parsed.errors?.length ?? 0) > 0;
+  const changedFiles = gitSummary?.isGitRepo && typeof gitSummary.statusShort === "string"
+    ? gitSummary.statusShort.split(/\r?\n/).filter(Boolean).length
+    : undefined;
+  recordWorkerActivity({
+    workdir,
+    provider,
+    model: model || "",
+    session_id: parsed.sessionId,
+    ok: !failed,
+    changed_files: changedFiles,
+  });
   if (!failed && args.rating_tier && !args.session_id && !args.continue_latest && saved.routing.mode === "auto") {
     const effort = provider === "codex" ? args.reasoning_effort ?? cfg.reasoning_effort : "";
     try {

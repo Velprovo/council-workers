@@ -5,8 +5,11 @@ import { compareDecision, decisionStatus, rememberDecision } from "./decisions.m
 import { modelData, recordOutcome, syncCatalog } from "./model-data.mjs";
 import { assessTask } from "./assessment.mjs";
 import { testConnection } from "./connection.mjs";
+import { integrateWorktree, verifyWorktreeGate } from "./gate.mjs";
 import { collectWorkersHealth, probeCli } from "./health.mjs";
+import { loadProjectPolicy } from "./project-policy.mjs";
 import { resolveRoute } from "./routing.mjs";
+import { listRunsAndOrphans, pruneOrphanWorktree } from "./runs.mjs";
 import { SERVER_INFO, TOOLS } from "./tool-definitions.mjs";
 import { runPanelist, runWorker } from "./workers.mjs";
 import { cleanupWorktree, createWorktree, inspectWorktreeDiff } from "./worktrees.mjs";
@@ -95,12 +98,14 @@ async function dispatch(name, args) {
       return structured({ ok: true });
     case "resolve_council_route": {
       const config = readSavedConfig();
+      const loadedPolicy = args.repo_dir ? loadProjectPolicy(args.repo_dir) : { found: false, policy: null };
+      const projectPolicy = loadedPolicy.policy;
       const assessment = assessTask(config.routing, args);
       let health;
       const ranking = config.routing.mode === "auto" && config.routing.selection.mode !== "off";
-      if (assessment?.fast_path && !ranking) {
+      if (assessment?.fast_path && !ranking && !projectPolicy?.min_tier) {
         // L0 needs no external panelists. Probe only its selected worker and Git
-        // unless a regular fallback search is actually needed.
+        // unless a regular fallback search or project min_tier escalation is needed.
         const target = config.routing.tiers.L1.worker;
         const id = target === "default" ? config.worker.default_worker : target;
         if (config.worker[id].enabled) {
@@ -109,7 +114,8 @@ async function dispatch(name, args) {
         }
       }
       health ??= await collectWorkersHealth(config);
-      const plan = resolveRoute(config, health, args, ranking ? modelData() : undefined);
+      const plan = resolveRoute(config, health, args, ranking ? modelData() : undefined, projectPolicy);
+      if (loadedPolicy.warning) plan.project_policy_warning = loadedPolicy.warning;
       if (config.routing.mode === "auto" && config.routing.decision_enabled) {
         if (!plan.assessment || plan.assessment.fast_path) {
           plan.decision = { status: plan.assessment ? "skipped_l0" : "no_profile" };
@@ -134,6 +140,14 @@ async function dispatch(name, args) {
       return inspectWorktreeDiff(args);
     case "cleanup_worktree":
       return cleanupWorktree(args);
+    case "verify_worktree_gate":
+      return verifyWorktreeGate(args);
+    case "integrate_worktree":
+      return integrateWorktree(args);
+    case "list_council_runs":
+      return structured(await listRunsAndOrphans());
+    case "prune_orphan_worktree":
+      return pruneOrphanWorktree(args);
 
     default:
       return { text: `Unknown tool: ${name}`, isError: true };

@@ -3,6 +3,7 @@ import { assessTask } from "./assessment.mjs";
 
 export const WORKER_IDS = ["codebuddy", "codex", "dsh"];
 export const TIERS = ["L1", "L2", "L3"];
+const TIER_RANK = { L0: 0, L1: 1, L2: 2, L3: 3 };
 
 function roster(members, mode, modelTier, reasoning) {
   const enabled = members.filter(member => member.enabled);
@@ -16,7 +17,7 @@ function roster(members, mode, modelTier, reasoning) {
 
 // Decide once before starting a new job. A failed or resumed task must never be
 // replayed on a different provider, where it could repeat edits or lose context.
-export function resolveRoute(config, health, args, modelData = {}) {
+export function resolveRoute(config, health, args, modelData = {}, projectPolicy = null) {
   const { tier: requestedTier, work_order_tier: override } = args;
   const { routing, worker, advisory, tribunal } = config;
   const auto = routing.mode === "auto";
@@ -25,10 +26,24 @@ export function resolveRoute(config, health, args, modelData = {}) {
     throw new Error("Invalid or disabled work_order_tier");
   }
   const assessment = assessTask(routing, args);
-  const tier = assessment?.effective_tier ?? requestedTier;
-  const fast = assessment?.fast_path;
+  let tier = assessment?.effective_tier ?? requestedTier;
+  let fast = assessment?.fast_path;
+  const minTier = projectPolicy?.min_tier;
+  if (auto && minTier && (TIER_RANK[minTier] ?? 0) > (TIER_RANK[tier] ?? 0)) {
+    tier = minTier;
+    fast = false;
+    if (assessment) {
+      assessment.effective_tier = minTier;
+      assessment.fast_path = false;
+      assessment.project_min_tier = minTier;
+    }
+  }
   const policy = auto ? routing.tiers[fast ? "L1" : tier] : null;
-  const workerTier = assessment?.local_tier === "L3" ? "L3" : override ?? tier;
+  const workerTier = assessment?.local_tier === "L3" || minTier === "L3"
+    ? "L3"
+    : override && minTier && (TIER_RANK[minTier] ?? 0) > (TIER_RANK[override] ?? 0)
+      ? minTier
+      : override ?? tier;
   const job = auto ? routing.tiers[fast ? "L1" : workerTier] : null;
   const preferred = worker.default_worker;
   const requested = job && job.worker !== "default" ? job.worker : preferred;
@@ -93,6 +108,7 @@ export function resolveRoute(config, health, args, modelData = {}) {
     tier: auto ? tier : null,
     worker_tier: auto ? workerTier : null,
     ...(assessment ? { assessment } : {}),
+    ...(projectPolicy ? { project_policy: projectPolicy } : {}),
     ...(selection ? { selection } : {}),
     ...(fast ? { verification: "host_diff_and_local_check", execution: "single_worker" } : {}),
     requested_worker: requested,
