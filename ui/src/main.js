@@ -205,6 +205,7 @@ function renderWorkersSection() {
   highlightActiveWorkerPresets();
   connections.render();
   updateMemberWarnings();
+  updateOverview();
 }
 
 function renderMemberList(stage) {
@@ -235,6 +236,7 @@ function renderMemberList(stage) {
       member.enabled = cb.checked;
       card.classList.toggle("is-disabled", !member.enabled);
       updateMemberWarning(warnEl, member);
+      updateOverview();
       scheduleSave();
     });
     row.appendChild(cb);
@@ -403,6 +405,7 @@ function renderMemberList(stage) {
 
     container.appendChild(card);
   });
+  updateOverview();
 }
 
 const TIER_META = [
@@ -414,6 +417,55 @@ const TIER_META = [
 const ranking = createRanking({ get: $, state, app, extractStructured, scheduleSave, document });
 const decisions = createDecisionPanel({ get: $, state, app, extractStructured, scheduleSave, formatClock });
 
+const TAB_BUTTONS = [
+  ["routing", "tab-routing"],
+  ["roles", "tab-roles"],
+  ["workers", "tab-workers"],
+  ["auth", "tab-auth"],
+  ["all", "tab-all"],
+];
+
+const WORKER_LABELS = {
+  codebuddy: "CodeBuddy",
+  codex: "Codex CLI",
+  dsh: "DeepSeek DSH",
+};
+
+function setActiveTab(tab) {
+  const root = $("app");
+  if (root) {
+    root.dataset.activeTab = tab;
+    root.setAttribute("data-active-tab", tab);
+  }
+  for (const [key, id] of TAB_BUTTONS) {
+    const btn = $(id);
+    if (btn) btn.setAttribute("aria-selected", String(key === tab));
+  }
+}
+
+function updateOverview() {
+  const cfg = state.config;
+  if (cfg) {
+    const defId = cfg.worker.default_worker;
+    const enabledCount = ["codebuddy", "codex", "dsh"].filter((id) => cfg.worker[id]?.enabled).length;
+    const defModel = cfg.worker[defId]?.model;
+    const workerLabel = `${WORKER_LABELS[defId] || defId}${defModel ? ` · ${defModel}` : ""}`;
+    $("ov-worker").textContent = enabledCount > 1 ? `${workerLabel}（共 ${enabledCount} 个启用）` : workerLabel;
+
+    const advOn = cfg.advisory.members.filter((m) => m.enabled).length;
+    const triOn = cfg.tribunal.members.filter((m) => m.enabled).length;
+    $("ov-roles").textContent = `参谋 ${advOn} 人 · 会审 ${triOn} 人`;
+
+    $("model-board-manual-hint").hidden = cfg.routing?.mode === "auto";
+  }
+
+  if (state.health) {
+    const ready = ["codebuddy", "codex", "dsh"].filter((id) => connections.healthFor(id)?.ok);
+    const readyNames = ready.map((id) => (id === "codex" ? "Codex" : id === "codebuddy" ? "CodeBuddy" : "DSH"));
+    $("ov-health").textContent = readyNames.length ? `${readyNames.join(" / ")} 就绪` : "待配置或检测";
+  }
+}
+
 function renderRoutingSection() {
   decisions.render();
   ranking.render();
@@ -421,6 +473,7 @@ function renderRoutingSection() {
   if (!cfg || !cfg.routing) return;
   const routing = cfg.routing;
   const isAuto = routing.mode === "auto";
+  updateOverview();
 
   for (const btn of $("routing-mode-group").querySelectorAll(".seg-btn")) {
     btn.setAttribute("aria-checked", String(btn.dataset.routingMode === routing.mode));
@@ -623,6 +676,7 @@ function renderAll() {
   renderWorkersSection();
   renderMemberList("advisory");
   renderMemberList("tribunal");
+  updateOverview();
 }
 
 const workerFields = {
@@ -700,8 +754,8 @@ function renderHealth(report) {
   $("git-status").textContent = git?.ok ? git.version || "Git 可用" : "Git · " + (healthLabels[git?.status] || "不可用");
   $("git-status").className = "badge " + (git?.ok ? "badge-muted" : "badge-warn");
   connections.render();
-
   updateMemberWarnings();
+  updateOverview();
 }
 
 function updateMemberWarnings() {
@@ -955,6 +1009,14 @@ function bindEvents() {
   $("btn-save").addEventListener("click", saveNow);
   $("btn-health").addEventListener("click", refreshHealth);
   $("btn-reset").addEventListener("click", resetDefaults);
+
+  for (const [key, id] of TAB_BUTTONS) {
+    $(id).addEventListener("click", () => setActiveTab(key));
+  }
+  $("ov-go-workers").addEventListener("click", () => setActiveTab("workers"));
+  $("ov-go-roles").addEventListener("click", () => setActiveTab("roles"));
+  $("ov-go-auth").addEventListener("click", () => setActiveTab("auth"));
+  $("btn-jump-auto").addEventListener("click", () => setActiveTab("routing"));
 }
 
 // Register handlers BEFORE connect() so initial tool result is never missed
