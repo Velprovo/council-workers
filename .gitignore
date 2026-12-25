@@ -5,6 +5,10 @@ ui/node_modules/
 
 # Local runtime config & secrets
 council-config.json
+decision-history.json
+aa-catalog.json
+model-outcomes.json
+model-outcomes.json.lock
 .env
 .env.*
 *.tmp

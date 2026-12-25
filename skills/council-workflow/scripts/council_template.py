@@ -19,14 +19,11 @@ def _antigravity_members(config: dict | None, stage: str, panel_mode: str = "ful
     if panel_mode == "skip":
         return []
     members = (config or {}).get(stage, {}).get("members", [])
-    enabled = [
-        m
-        for m in members
-        if m.get("enabled", True) and m.get("provider", "antigravity") == "antigravity"
-    ]
+    # Light selects one person across the entire roster, before splitting by provider.
+    enabled = [m for m in members if m.get("enabled", True)]
     if panel_mode == "light":
-        return enabled[:1]
-    return enabled
+        enabled = enabled[:1]
+    return [m for m in enabled if m.get("provider", "antigravity") == "antigravity"]
 
 
 # Example Stage 1: Antigravity-hosted Advisors (external CLI advisors run via run_council_panelist)
@@ -41,8 +38,13 @@ async def stage1_advisory(
 
     cfg = config or {}
     worker_cfg = cfg.get("worker", {})
-    default_worker = worker_cfg.get("default_worker", "codebuddy")
-    worker_model = worker_cfg.get(default_worker, {}).get("model") or "CLI 默认模型"
+    if isinstance(worker_cfg, str):  # resolve_council_route result
+        target_worker = worker_cfg
+        worker_model = cfg.get("worker_args", {}).get("model")
+    else:  # raw config for callers using the original template
+        target_worker = worker_cfg.get("default_worker", "codebuddy")
+        worker_model = worker_cfg.get(target_worker, {}).get("model")
+    worker_model = worker_model or "CLI 默认模型"
 
     advisors = _antigravity_members(cfg, "advisory", panel_mode=panel_mode)
     if not advisors:
@@ -55,7 +57,7 @@ async def stage1_advisory(
             prompt=(
                 f"你是【{adv['name']}】。\n"
                 f"职责：{adv.get('focus', '')}\n"
-                f"当前默认力工：{default_worker}（模型：{worker_model}）。\n\n"
+                f"本次施工力工：{target_worker}（模型：{worker_model}）。\n\n"
                 f"需求描述：\n{task_summary}\n\n"
                 f"仓库背景：\n{repo_context}\n\n"
                 "请输出精炼、可执行的设计建议（不要废话）。"
@@ -70,6 +72,29 @@ async def stage1_advisory(
         used_tier = tier_override or adv.get("model", "inherit")
         log(f"=== {adv['name']} [antigravity:{used_tier}] ===\n{out}")
     return results
+
+
+def _validate_verdict(result: dict) -> None:
+    def has_text(value):
+        return isinstance(value, str) and bool(value.strip())
+
+    if not isinstance(result, dict) or result.get("verdict") not in ("PASS", "REJECT"):
+        raise ValueError("Missing or invalid tribunal verdict")
+    issues = result.get("issues")
+    if not has_text(result.get("summary")) or not isinstance(issues, list):
+        raise ValueError("Expected summary and issues")
+    if result["verdict"] == "REJECT" and not issues:
+        raise ValueError("REJECT requires actionable issues")
+    for issue in issues:
+        if (
+            not isinstance(issue, dict)
+            or issue.get("worker") not in ("codebuddy", "codex", "dsh", "integration")
+            or issue.get("severity") not in ("blocker", "major", "minor")
+            or not all(has_text(issue.get(k)) for k in ("location", "description", "fix_suggestion"))
+        ):
+            raise ValueError("Invalid tribunal issue")
+        if result["verdict"] == "PASS" and issue["severity"] != "minor":
+            raise ValueError("PASS conflicts with blocker or major issues")
 
 
 # Example Stage 3: Antigravity-hosted Judges (external CLI judges run via run_council_panelist)
@@ -103,7 +128,7 @@ async def stage3_tribunal(
                         "description": {"type": "string"},
                         "fix_suggestion": {"type": "string"},
                     },
-                    "required": ["worker", "severity", "description", "fix_suggestion"],
+                    "required": ["worker", "severity", "location", "description", "fix_suggestion"],
                 },
             },
         },
@@ -121,7 +146,7 @@ async def stage3_tribunal(
                 "2. 每条 blocker 或 major 级逻辑缺陷必须写明具体的复现输入/触发场景，便于力工先写失败单测再做最小修复。\n\n"
                 f"原始联合参谋 SPEC：\n{spec}\n\n"
                 f"力工实际改动 Diff 与执行输出：\n{diffs_and_logs}\n\n"
-                "若存在 blocker 或影响正确性的 major 问题，verdict 必须为 REJECT。"
+                "存在 blocker 或 major 问题时必须 REJECT。REJECT 必须列出具体问题及其位置。"
             ),
             schema=verdict_schema,
             role=j["name"],
@@ -129,7 +154,10 @@ async def stage3_tribunal(
         ),
     )
 
+    if not isinstance(verdicts, (list, tuple)) or len(verdicts) != len(judges):
+        raise ValueError("Expected one verdict per scheduled judge")
     for j, v in zip(judges, verdicts):
+        _validate_verdict(v)
         used_tier = tier_override or j.get("model", "inherit")
         log(f"=== {j['name']} [antigravity:{used_tier}]: {v['verdict']} ===\n{v['summary']}")
     return verdicts

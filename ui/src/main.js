@@ -4,14 +4,22 @@ import {
   applyHostStyleVariables,
 } from "@modelcontextprotocol/ext-apps";
 
-const app = new App({ name: "Council Workers Config", version: "2.2.0" }, {});
+import { createRanking } from "./ranking.js";
+import { createDecisionPanel } from "./decisions.js";
+import { createConnections } from "./connections.js";
+
+const app = new App({ name: "Council Workers Config", version: "2.5.0" }, {});
 
 const state = {
   config: null,
   presets: null,
   configPath: "",
   health: null,
-  saving: false,
+  savedConfig: null,
+  revision: 0,
+  saving: null,
+  saveQueued: false,
+  resetting: false,
   saveTimer: null,
   expandedMembers: new Set(),
 };
@@ -82,7 +90,7 @@ function getTierList() {
 function getExternalPresets(provider) {
   if (provider === "codebuddy") return state.presets?.codebuddy_models ?? ["deepseek-v4.1-flash", "glm-5.3"];
   if (provider === "codex") return state.presets?.codex_models ?? ["", "gpt-5.3-codex", "gpt-5.4", "o3"];
-  if (provider === "dsh") return state.presets?.dsh_models ?? ["", "deepseek-reasoner", "deepseek-chat"];
+  if (provider === "dsh") return state.presets?.dsh_models ?? ["", "deepseek-flash", "deepseek-v4-pro", "deepseek-reasoner", "deepseek-chat"];
   return [];
 }
 
@@ -93,16 +101,27 @@ function getDatalistId(provider) {
   return "";
 }
 
+const healthLabels = {
+  available: "可启动",
+  missing: "未安装",
+  startup_failed: "启动失败",
+  timeout: "检测超时",
+  auth_missing: "待认证",
+};
+
+const connections = createConnections({
+  document, app, state, healthLabels, formatClock, extractStructured,
+  onStoredAuth(checked) {
+    $("dsh-stored-auth").checked = checked;
+    syncWorkerField("dsh-stored-auth");
+  },
+});
+
 function getCliWarning(provider) {
   if (!state.health || provider === "antigravity") return "";
-  const info = state.health[provider];
-  if (!info) return "";
-  if (!info.ok) {
-    if (provider === "codex") return "本机尚未安装 codex CLI（运行 npm i -g @openai/codex && codex login 后生效）";
-    if (provider === "codebuddy") return "本机未检测到 codebuddy CLI";
-    if (provider === "dsh") return "本机未检测到 dsh CLI";
-  }
-  return "";
+  const info = connections.healthFor(provider);
+  if (!info || info.ok) return "";
+  return info.note || `${provider} · ${healthLabels[info.status] || "不可用"}`;
 }
 
 function populateWorkerPresets(listId, rowId, inputId, models, emptyLabel) {
@@ -128,8 +147,7 @@ function populateWorkerPresets(listId, rowId, inputId, models, emptyLabel) {
     btn.textContent = m || emptyLabel || "CLI 默认";
     btn.addEventListener("click", () => {
       input.value = m;
-      syncWorkersFromForm();
-      scheduleSave();
+      syncWorkerField(inputId);
     });
     row.appendChild(btn);
   }
@@ -176,31 +194,17 @@ function renderWorkersSection() {
     if (flag) flag.hidden = !isDef;
   }
 
-  $("cb-enabled").checked = Boolean(cfg.worker.codebuddy.enabled);
-  $("cb-enabled").disabled = defWorker === "codebuddy";
-  if (document.activeElement !== $("cb-model")) $("cb-model").value = cfg.worker.codebuddy.model ?? "";
-  $("cb-perm").value = cfg.worker.codebuddy.permission_mode;
-  if (document.activeElement !== $("cb-timeout")) $("cb-timeout").value = String(cfg.worker.codebuddy.timeout_seconds);
-
-  $("cx-enabled").checked = Boolean(cfg.worker.codex.enabled);
-  $("cx-enabled").disabled = defWorker === "codex";
-  if (document.activeElement !== $("cx-model")) $("cx-model").value = cfg.worker.codex.model ?? "";
-  $("cx-sandbox").value = cfg.worker.codex.sandbox;
-  $("cx-reasoning").value = cfg.worker.codex.reasoning_effort ?? "";
-  if (document.activeElement !== $("cx-timeout")) $("cx-timeout").value = String(cfg.worker.codex.timeout_seconds);
-
-  $("dsh-enabled").checked = Boolean(cfg.worker.dsh.enabled);
-  $("dsh-enabled").disabled = defWorker === "dsh";
-  if (document.activeElement !== $("dsh-model")) $("dsh-model").value = cfg.worker.dsh.model ?? "";
-  $("dsh-perm").value = cfg.worker.dsh.permission_mode;
-  if (document.activeElement !== $("dsh-timeout")) $("dsh-timeout").value = String(cfg.worker.dsh.timeout_seconds);
-  $("dsh-stored-auth").checked = Boolean(cfg.worker.dsh.use_stored_auth);
-
-  if (document.activeElement !== $("tri-rework")) {
-    $("tri-rework").value = String(cfg.tribunal.max_rework_rounds);
+  for (const [id, [section, key]] of Object.entries(workerFields)) {
+    const el = $(id);
+    const value = (section === "tribunal" ? cfg.tribunal : cfg.worker[section])[key];
+    if (key === "enabled") el.disabled = section === defWorker && value;
+    if (typeof value === "boolean") el.checked = value;
+    else if (document.activeElement !== el) el.value = String(value);
   }
   $("config-path").textContent = state.configPath || "-";
   highlightActiveWorkerPresets();
+  connections.render();
+  updateMemberWarnings();
 }
 
 function renderMemberList(stage) {
@@ -230,6 +234,7 @@ function renderMemberList(stage) {
     cb.addEventListener("change", () => {
       member.enabled = cb.checked;
       card.classList.toggle("is-disabled", !member.enabled);
+      updateMemberWarning(warnEl, member);
       scheduleSave();
     });
     row.appendChild(cb);
@@ -237,13 +242,15 @@ function renderMemberList(stage) {
     // Role name input
     const nameInput = document.createElement("input");
     nameInput.type = "text";
+    nameInput.maxLength = 64;
     nameInput.className = "member-name-input";
     nameInput.value = member.name;
     nameInput.placeholder = stage === "advisory" ? "参谋名称" : "评审官名称";
     nameInput.addEventListener("input", () => {
-      member.name = nameInput.value;
+      member.name = nameInput.value.trim();
       scheduleSave();
     });
+    nameInput.addEventListener("blur", () => { nameInput.value = member.name; });
     row.appendChild(nameInput);
 
     // Provider select
@@ -295,7 +302,8 @@ function renderMemberList(stage) {
       const dlId = getDatalistId(member.provider);
       if (dlId) modelInput.setAttribute("list", dlId);
       modelInput.value = member.model || "";
-      modelInput.placeholder = "留空沿用该 CLI 默认模型";
+      modelInput.maxLength = 128;
+      modelInput.placeholder = "留空沿用该力工模型";
       modelInput.autocomplete = "off";
       modelInput.addEventListener("input", () => {
         member.model = modelInput.value.trim();
@@ -341,13 +349,10 @@ function renderMemberList(stage) {
     card.appendChild(row);
 
     // Warning if external CLI is not installed
-    const warn = member.enabled ? getCliWarning(member.provider) : "";
-    if (warn) {
-      const warnEl = document.createElement("div");
-      warnEl.className = "member-warn";
-      warnEl.textContent = warn;
-      card.appendChild(warnEl);
-    }
+    const warnEl = document.createElement("div");
+    warnEl.className = "member-warn";
+    updateMemberWarning(warnEl, member);
+    card.appendChild(warnEl);
 
     // Expanded details: Focus prompt + external model quick presets
     if (isExpanded) {
@@ -363,7 +368,7 @@ function renderMemberList(stage) {
             const pBtn = document.createElement("button");
             pBtn.type = "button";
             pBtn.className = `preset-btn${(member.model || "") === m ? " is-active" : ""}`;
-            pBtn.textContent = m || "沿用 CLI 默认";
+            pBtn.textContent = m || "沿用该力工模型";
             pBtn.addEventListener("click", () => {
               member.model = m;
               renderMemberList(stage);
@@ -381,12 +386,14 @@ function renderMemberList(stage) {
       lbl.className = "field-label";
       lbl.textContent = stage === "advisory" ? "参谋职责与规划重点" : "评审标准与关注点";
       const ta = document.createElement("textarea");
+      ta.maxLength = 600;
       ta.value = member.focus || "";
       ta.placeholder = "描述该角色重点关注的维度...";
       ta.addEventListener("input", () => {
-        member.focus = ta.value;
+        member.focus = ta.value.trim();
         scheduleSave();
       });
+      ta.addEventListener("blur", () => { ta.value = member.focus; });
       focusLabel.appendChild(lbl);
       focusLabel.appendChild(ta);
       detail.appendChild(focusLabel);
@@ -404,7 +411,12 @@ const TIER_META = [
   { key: "L3", title: "L3 困难", sub: "并发/状态机、复杂重构、疑难排障" },
 ];
 
+const ranking = createRanking({ get: $, state, app, extractStructured, scheduleSave, document });
+const decisions = createDecisionPanel({ get: $, state, app, extractStructured, scheduleSave, formatClock });
+
 function renderRoutingSection() {
+  decisions.render();
+  ranking.render();
   const cfg = state.config;
   if (!cfg || !cfg.routing) return;
   const routing = cfg.routing;
@@ -482,6 +494,7 @@ function renderRoutingSection() {
     const modelInput = document.createElement("input");
     modelInput.type = "text";
     modelInput.value = t.worker_model || "";
+    modelInput.maxLength = 128;
     modelInput.placeholder = "留空沿用该力工默认模型";
     modelInput.autocomplete = "off";
     const applyDl = (w) => {
@@ -612,36 +625,35 @@ function renderAll() {
   renderMemberList("tribunal");
 }
 
-function syncWorkersFromForm() {
-  if (!state.config) return;
-  const activeDef =
-    $("default-worker-group").querySelector('.seg-btn[aria-checked="true"]')?.dataset.worker || "codebuddy";
+const workerFields = {
+  "cb-enabled": ["codebuddy", "enabled"],
+  "cb-model": ["codebuddy", "model"],
+  "cb-perm": ["codebuddy", "permission_mode"],
+  "cb-timeout": ["codebuddy", "timeout_seconds"],
+  "cx-enabled": ["codex", "enabled"],
+  "cx-model": ["codex", "model"],
+  "cx-sandbox": ["codex", "sandbox"],
+  "cx-reasoning": ["codex", "reasoning_effort"],
+  "cx-timeout": ["codex", "timeout_seconds"],
+  "dsh-enabled": ["dsh", "enabled"],
+  "dsh-model": ["dsh", "model"],
+  "dsh-perm": ["dsh", "permission_mode"],
+  "dsh-timeout": ["dsh", "timeout_seconds"],
+  "dsh-stored-auth": ["dsh", "use_stored_auth"],
+  "tri-rework": ["tribunal", "max_rework_rounds"],
+};
 
-  state.config.worker = {
-    default_worker: activeDef,
-    codebuddy: {
-      enabled: activeDef === "codebuddy" ? true : $("cb-enabled").checked,
-      model: $("cb-model").value.trim(),
-      permission_mode: $("cb-perm").value,
-      timeout_seconds: Number($("cb-timeout").value) || 600,
-    },
-    codex: {
-      enabled: activeDef === "codex" ? true : $("cx-enabled").checked,
-      model: $("cx-model").value.trim(),
-      sandbox: $("cx-sandbox").value,
-      reasoning_effort: $("cx-reasoning").value,
-      timeout_seconds: Number($("cx-timeout").value) || 600,
-    },
-    dsh: {
-      enabled: activeDef === "dsh" ? true : $("dsh-enabled").checked,
-      model: $("dsh-model").value.trim(),
-      permission_mode: $("dsh-perm").value,
-      use_stored_auth: $("dsh-stored-auth").checked,
-      timeout_seconds: Number($("dsh-timeout").value) || 600,
-    },
-  };
-  state.config.tribunal.max_rework_rounds = Number($("tri-rework").value);
+function syncWorkerField(id) {
+  if (!state.config) return;
+  const [section, key] = workerFields[id];
+  const target = section === "tribunal" ? state.config.tribunal : state.config.worker[section];
+  const el = $(id);
+  if (typeof target[key] === "boolean") target[key] = el.checked;
+  else if (key === "timeout_seconds") target[key] = Number(el.value) || 600;
+  else if (key === "max_rework_rounds") target[key] = Number(el.value);
+  else target[key] = el.value.trim();
   renderWorkersSection();
+  scheduleSave();
 }
 
 function addMember(stage) {
@@ -676,74 +688,30 @@ function addMember(stage) {
   scheduleSave();
 }
 
+function updateMemberWarning(el, member) {
+  el.textContent = member?.enabled ? getCliWarning(member.provider) : "";
+  el.hidden = !el.textContent;
+}
+
 function renderHealth(report) {
-  const grid = $("health-grid");
-  const notesEl = $("health-notes");
-  const timeEl = $("health-time");
-  if (!grid || !report) return;
+  ranking.preview();
+  $("health-time").textContent = `最近检测 ${formatClock(report.checkedAt)}`;
+  const git = report.git;
+  $("git-status").textContent = git?.ok ? git.version || "Git 可用" : "Git · " + (healthLabels[git?.status] || "不可用");
+  $("git-status").className = "badge " + (git?.ok ? "badge-muted" : "badge-warn");
+  connections.render();
 
-  timeEl.textContent = `最近检测 ${formatClock(report.checkedAt)}`;
+  updateMemberWarnings();
+}
 
-  const items = [
-    { key: "codebuddy", label: "CodeBuddy", data: report.codebuddy },
-    { key: "codex", label: "Codex CLI", data: report.codex },
-    { key: "dsh", label: "DSH", data: report.dsh },
-    { key: "git", label: "Git", data: report.git },
-  ];
-
-  grid.innerHTML = "";
-  const notes = [];
-
-  for (const item of items) {
-    const ok = Boolean(item.data?.ok);
-    const ver = item.data?.version ? String(item.data.version).split(/\r?\n/)[0] : "";
-    const row = document.createElement("div");
-    row.className = "health-item";
-
-    const left = document.createElement("div");
-    left.style.minWidth = "0";
-    const nameEl = document.createElement("div");
-    nameEl.className = "health-name";
-    nameEl.textContent = item.label;
-    left.appendChild(nameEl);
-
-    if (ok && ver) {
-      const verEl = document.createElement("span");
-      verEl.className = "health-ver";
-      verEl.title = ver;
-      verEl.textContent = ver;
-      left.appendChild(verEl);
-    }
-
-    const badge = document.createElement("span");
-    badge.className = `badge ${ok ? "badge-ok" : "badge-warn"}`;
-    badge.textContent = ok ? "就绪" : "未安装";
-
-    row.appendChild(left);
-    row.appendChild(badge);
-    grid.appendChild(row);
-
-    if (item.data?.note && (!ok || item.key === "codex" || item.key === "dsh")) {
-      notes.push(`${item.label}: ${item.data.note}`);
-    }
-  }
-
-  if (notes.length > 0) {
-    notesEl.hidden = false;
-    notesEl.innerHTML = "";
-    for (const note of notes) {
-      const p = document.createElement("div");
-      p.textContent = note;
-      notesEl.appendChild(p);
-    }
-  } else {
-    notesEl.hidden = true;
-  }
-
-  // Re-render member lists so CLI availability warnings update
+function updateMemberWarnings() {
+  // A slow health check must not replace an input while the user is typing.
   if (state.config) {
-    renderMemberList("advisory");
-    renderMemberList("tribunal");
+    for (const stage of ["advisory", "tribunal"]) {
+      $(stage + "-list").querySelectorAll(".member-warn").forEach((el, index) => {
+        updateMemberWarning(el, state.config[stage].members[index]);
+      });
+    }
   }
 }
 
@@ -762,47 +730,106 @@ function extractStructured(result) {
 }
 
 function hydrateFromPayload(payload) {
-  if (!payload || !payload.config) return;
-  state.config = payload.config;
+  // A delayed initial tool result must never overwrite an edited draft.
+  if (!payload?.config || (state.config && state.revision) || state.resetting) return;
+  state.config = structuredClone(payload.config);
+  state.savedConfig = structuredClone(payload.config);
   if (payload.presets) state.presets = payload.presets;
   if (payload.configPath) state.configPath = payload.configPath;
+  decisions.render(payload.decision);
   renderAll();
+  $("btn-save").disabled = false;
+  $("btn-reload").hidden = true;
   setStatus("已加载", "ok");
   showError("");
 }
 
-async function saveNow() {
-  if (!state.config) return;
-  clearTimeout(state.saveTimer);
-  state.saveTimer = null;
+// Arrays are complete ordered rosters, just as in save_council_config.
+function configChanges(previous, current) {
+  const patch = {};
+  for (const [key, value] of Object.entries(current)) {
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      const nested = configChanges(previous?.[key], value);
+      if (Object.keys(nested).length) patch[key] = nested;
+    } else if (JSON.stringify(previous?.[key]) !== JSON.stringify(value)) {
+      patch[key] = value;
+    }
+  }
+  return patch;
+}
 
-  syncWorkersFromForm();
-  state.saving = true;
+function reconcileSavedConfig(saved) {
+  const changed = configChanges(state.config, saved);
+  // Keep the objects captured by live listeners unless the server changed that section.
+  const oldDefault = state.config.worker.default_worker;
+  state.savedConfig = structuredClone(saved);
+  if (changed.worker) state.config.worker = saved.worker;
+  if (changed.routing) state.config.routing = saved.routing;
+  if (changed.routing || oldDefault !== saved.worker.default_worker) renderRoutingSection();
+  else decisions.render();
+  for (const stage of ["advisory", "tribunal"]) {
+    if (changed[stage]?.members) {
+      state.config[stage].members = saved[stage].members;
+      renderMemberList(stage);
+    }
+  }
+  state.config.tribunal.max_rework_rounds = saved.tribunal.max_rework_rounds;
+  renderWorkersSection();
+}
+
+async function persistDraft() {
+  const revision = state.revision;
+  const snapshot = structuredClone(state.config);
+  const patch = configChanges(state.savedConfig, snapshot);
   setStatus("保存中...", "warn");
   showError("");
 
   try {
     const res = await app.callServerTool({
       name: "save_council_config",
-      arguments: { config: state.config },
+      arguments: { config: patch },
     });
     const data = extractStructured(res);
-    if (res.isError || !data?.ok) {
+    if (res.isError || !data?.ok || !data.config) {
       throw new Error(data?.error || "保存失败");
     }
-    state.config = data.config;
+    if (revision !== state.revision || state.resetting) {
+      // The next patch must be relative to what was sent, even if the user undid it.
+      state.savedConfig = snapshot;
+      return;
+    }
     if (data.configPath) state.configPath = data.configPath;
-    renderWorkersSection();
+    reconcileSavedConfig(data.config);
     setStatus(`已保存 ${formatClock(data.savedAt)}`, "ok");
   } catch (err) {
+    if (revision !== state.revision || state.resetting) return;
     showError(`保存配置失败：${err.message || err}`);
     setStatus("保存失败", "err");
-  } finally {
-    state.saving = false;
   }
 }
 
+function saveNow() {
+  if (!state.config || state.resetting) return;
+  clearTimeout(state.saveTimer);
+  state.saveTimer = null;
+  if (state.saving) {
+    state.saveQueued = true;
+    return state.saving;
+  }
+  state.saving = persistDraft().finally(() => {
+    state.saving = null;
+    if (state.saveQueued) {
+      state.saveQueued = false;
+      saveNow();
+    }
+  });
+  return state.saving;
+}
+
 function scheduleSave() {
+  ranking.preview();
+  if (!state.config || state.resetting) return;
+  state.revision++;
   setStatus("待保存...", "warn");
   clearTimeout(state.saveTimer);
   state.saveTimer = setTimeout(() => {
@@ -820,6 +847,7 @@ async function refreshHealth() {
       arguments: {},
     });
     const data = extractStructured(res);
+    if (res.isError) throw new Error(data?.error || "无法读取环境状态");
     if (data) {
       state.health = data;
       renderHealth(data);
@@ -833,27 +861,52 @@ async function refreshHealth() {
 }
 
 async function resetDefaults() {
+  if (state.resetting) return;
+  state.resetting = true;
+  state.revision++;
+  clearTimeout(state.saveTimer);
+  state.saveTimer = null;
+  state.saveQueued = false;
   const btn = $("btn-reset");
   btn.disabled = true;
+  $("btn-save").disabled = true;
+  $("app").inert = true;
   setStatus("恢复中...", "warn");
   showError("");
   try {
+    await state.saving;
     const res = await app.callServerTool({
       name: "reset_council_config",
       arguments: {},
     });
     const data = extractStructured(res);
-    if (res.isError || !data?.ok) {
+    if (res.isError || !data?.ok || !data.config) {
       throw new Error(data?.error || "恢复默认失败");
     }
+    const recovering = !state.config;
+    if (data.configPath) state.configPath = data.configPath;
+    if (data.presets) state.presets = data.presets;
     state.config = data.config;
+    state.savedConfig = structuredClone(data.config);
     state.expandedMembers.clear();
+    ranking.close();
+    decisions.render(data.decision);
     renderAll();
+    $("btn-reload").hidden = true;
+    if (data.backupPath) {
+      $("backup-info").textContent = `原配置已备份到 ${data.backupPath}`;
+      $("backup-info").hidden = false;
+    }
+    if (recovering) refreshHealth();
     setStatus(`已恢复默认 ${formatClock(data.savedAt)}`, "ok");
   } catch (err) {
     showError(`恢复默认失败：${err.message || err}`);
     setStatus("操作失败", "err");
   } finally {
+    state.resetting = false;
+    connections.render();
+    $("app").inert = false;
+    $("btn-save").disabled = !state.config;
     btn.disabled = false;
   }
 }
@@ -876,44 +929,29 @@ function bindEvents() {
 
   for (const btn of $("default-worker-group").querySelectorAll(".seg-btn")) {
     btn.addEventListener("click", () => {
-      for (const b of $("default-worker-group").querySelectorAll(".seg-btn")) {
-        b.setAttribute("aria-checked", String(b === btn));
-      }
-      syncWorkersFromForm();
+      if (!state.config) return;
+      const worker = btn.dataset.worker;
+      state.config.worker.default_worker = worker;
+      state.config.worker[worker].enabled = true;
+      renderWorkersSection();
+      renderRoutingSection();
       scheduleSave();
     });
   }
 
-  const workerInputIds = [
-    "cb-enabled",
-    "cb-model",
-    "cb-perm",
-    "cb-timeout",
-    "cx-enabled",
-    "cx-model",
-    "cx-sandbox",
-    "cx-reasoning",
-    "cx-timeout",
-    "dsh-enabled",
-    "dsh-model",
-    "dsh-perm",
-    "dsh-timeout",
-    "dsh-stored-auth",
-    "tri-rework",
-  ];
-
-  for (const id of workerInputIds) {
+  for (const id of Object.keys(workerFields)) {
     const el = $(id);
-    if (!el) continue;
-    const evt = el.tagName === "INPUT" && (el.type === "text" || el.type === "number") ? "input" : "change";
-    el.addEventListener(evt, () => {
-      syncWorkersFromForm();
-      scheduleSave();
-    });
+    const editable = el.tagName === "INPUT" && (el.type === "text" || el.type === "number");
+    el.addEventListener(editable ? "input" : "change", () => syncWorkerField(id));
+    if (editable) el.addEventListener("blur", renderWorkersSection);
   }
 
   $("btn-add-advisor").addEventListener("click", () => addMember("advisory"));
   $("btn-add-judge").addEventListener("click", () => addMember("tribunal"));
+  $("btn-reload").addEventListener("click", async () => {
+    await loadInitialConfig();
+    if (state.config) refreshHealth();
+  });
   $("btn-save").addEventListener("click", saveNow);
   $("btn-health").addEventListener("click", refreshHealth);
   $("btn-reset").addEventListener("click", resetDefaults);
@@ -937,21 +975,33 @@ app.onhostcontextchanged = (ctx) => {
 
 bindEvents();
 
+async function loadInitialConfig() {
+  if (state.config || state.resetting) return;
+  $("btn-reload").disabled = true;
+  $("btn-save").disabled = true;
+  setStatus("加载配置...");
+  try {
+    const res = await app.callServerTool({ name: "get_council_config", arguments: {} });
+    if (state.config || state.resetting) return;
+    const data = extractStructured(res);
+    if (res.isError || !data?.config) throw new Error(data?.error || "未返回配置");
+    hydrateFromPayload(data);
+  } catch (err) {
+    if (state.config || state.resetting) return;
+    setStatus("读取失败", "err");
+    showError(`读取配置失败：${err.message || err} 修复后可重新读取。恢复默认时会先备份损坏的配置。`);
+    $("btn-reload").hidden = false;
+  } finally {
+    $("btn-reload").disabled = false;
+  }
+}
+
 async function boot() {
   try {
     await app.connect();
     applyTheme(app.getHostContext());
-
-    if (!state.config) {
-      const res = await app.callServerTool({
-        name: "get_council_config",
-        arguments: {},
-      });
-      const data = extractStructured(res);
-      if (data?.config) hydrateFromPayload(data);
-    }
-
-    refreshHealth();
+    if (!state.config) await loadInitialConfig();
+    if (state.config) refreshHealth();
   } catch (err) {
     showError(`初始化面板失败：${err.message || err}`);
     setStatus("连接失败", "err");

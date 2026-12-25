@@ -18,6 +18,7 @@
         <div class="topbar-actions">
           <button id="btn-health" type="button" class="btn btn-secondary">检测环境</button>
           <button id="btn-reset" type="button" class="btn btn-secondary">恢复默认</button>
+          <button id="btn-reload" type="button" class="btn btn-secondary" hidden>重新读取</button>
           <button id="btn-save" type="button" class="btn btn-primary">立即保存</button>
         </div>
       </header>
@@ -25,19 +26,49 @@
       <main class="content">
         <div id="error-banner" class="alert alert-danger" hidden></div>
 
-        <!-- Environment Health Strip -->
+        <p id="backup-info" class="meta-text" role="status" hidden></p>
+
         <section class="section" aria-labelledby="sec-health">
           <div class="section-head">
-            <h2 id="sec-health" class="section-title">本机 CLI 环境</h2>
-            <span id="health-time" class="meta-text">未检测</span>
+            <h2 id="sec-health" class="section-title">认证与连接</h2>
+            <div class="section-controls">
+              <span id="git-status" class="badge badge-muted">Git · 检测中</span>
+              <span id="health-time" class="meta-text">正在检测本机环境</span>
+            </div>
           </div>
-          <div id="health-grid" class="health-grid">
-            <div class="health-item"><span class="health-name">CodeBuddy</span><span class="badge badge-muted">检测中</span></div>
-            <div class="health-item"><span class="health-name">Codex CLI</span><span class="badge badge-muted">检测中</span></div>
-            <div class="health-item"><span class="health-name">DSH</span><span class="badge badge-muted">检测中</span></div>
-            <div class="health-item"><span class="health-name">Git</span><span class="badge badge-muted">检测中</span></div>
+          <div class="meta-text">环境检测只在本机运行。「测试连接」会向卡片所示模型发送一条短消息，可能消耗额度。</div>
+          <div id="health-grid" class="health-grid"></div>
+          <div id="auth-guide" class="auth-guide" hidden>
+            <div class="section-head">
+              <strong id="auth-guide-title"></strong>
+              <button type="button" id="auth-close" class="btn btn-ghost">收起</button>
+            </div>
+            <div id="auth-codebuddy" hidden>
+              <p>在终端运行 <code>codebuddy</code>，进入交互界面后输入 <code>/login</code>，根据提示完成授权。</p>
+              <p>使用 API 时设置 <code>CODEBUDDY_API_KEY</code>。中国版还需将 <code>CODEBUDDY_INTERNET_ENVIRONMENT</code> 设为 <code>internal</code>，海外版默认无需设置。</p>
+              <div class="auth-actions">
+                <button type="button" class="btn btn-secondary btn-sm" id="copy-codebuddy">复制启动命令</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="link-codebuddy">查看官方认证与密钥入口 ↗</button>
+              </div>
+            </div>
+            <div id="auth-codex" hidden>
+              <p>在终端运行 <code>codex login</code>，按提示使用 ChatGPT 登录。运行 <code>codex login status</code> 可查看当前登录方式。</p>
+              <p>如需改用 API 计费，在设置好 <code>OPENAI_API_KEY</code> 后，打开新的 PowerShell 窗口运行 <code>$env:OPENAI_API_KEY | codex login --with-api-key</code>。</p>
+              <div class="auth-actions">
+                <button type="button" class="btn btn-secondary btn-sm" id="copy-codex">复制登录命令</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="link-codex">管理 OpenAI 密钥 ↗</button>
+              </div>
+            </div>
+            <div id="auth-dsh" hidden>
+              <p>可使用 <code>DEEPSEEK_API_KEY</code>，或先在 DeepSeek Harness 桌面端登录，再启用已保存的登录态。此选项同样适用于 DSH 施工与评审。</p>
+              <div class="auth-actions">
+                <label class="inline-field"><input id="auth-stored" type="checkbox" />使用桌面端已保存登录态</label>
+                <button type="button" class="btn btn-secondary btn-sm" id="link-dsh">管理 DeepSeek 密钥 ↗</button>
+              </div>
+            </div>
+            <p class="auth-hint">Windows 可搜索「编辑账户的环境变量」，在用户变量中添加密钥。更改环境变量后需完全退出并重启 Antigravity。请勿将密钥填入模型 ID 或聊天框。</p>
+            <div id="auth-feedback" role="status" hidden></div>
           </div>
-          <div id="health-notes" class="health-notes" hidden></div>
         </section>
 
         <!-- Adaptive Orchestrator Routing -->
@@ -45,7 +76,7 @@
           <div class="section-head">
             <div>
               <h2 id="sec-routing" class="section-title">总控调度模式</h2>
-              <span id="routing-desc" class="meta-text">手动模式严格按下方配置运行；自适应模式由主控官分析任务难度后按 L1/L2/L3 自动选型与调强度</span>
+              <span id="routing-desc" class="meta-text">手动模式沿用固定配置。自适应模式按任务事实校准难度，明确的高风险任务进入 L3 完整会审。</span>
             </div>
           </div>
 
@@ -60,7 +91,82 @@
             </label>
           </div>
 
+          <div id="routing-calibration" class="calibration" hidden>
+            <div>
+              <label class="checkbox-row">
+                <input id="routing-l0" type="checkbox" />
+                <strong>L0 极简任务</strong>
+              </label>
+              <p>单文件文案、排版或独立 Hello World 示例，须已确认无风险且可本地验证。沿用 L1 力工，跳过参谋与会审，由主控核对差异和验证结果。</p>
+            </div>
+            <div>
+              <label class="checkbox-row">
+                <input id="routing-decision" type="checkbox" />
+                <strong>Gemini Decision 2 对照评估</strong>
+                <span id="decision-key" class="badge badge-muted"></span>
+              </label>
+              <p>开启后，自动调度时会将任务类别、范围、风险等固定选项发给 Google，可能消耗 API 额度。不会发送源码、路径或需求原文。仅比较建议，不改变派工。L0 不联网评估。</p>
+              <div class="auth-actions">
+                <button class="btn btn-secondary btn-sm" id="decision-test" type="button">测试示例</button>
+                <button class="btn btn-secondary btn-sm" id="decision-refresh" type="button">刷新记录</button>
+                <button class="btn btn-ghost btn-sm" id="decision-link" type="button">管理 Gemini 密钥 ↗</button>
+              </div>
+              <p id="decision-setup" hidden>在用户环境变量中设置 GEMINI_API_KEY 后重启 Antigravity。无需在面板中填写密钥。</p>
+              <p id="decision-feedback" role="status" hidden></p>
+              <div id="decision-summary" class="decision-summary" hidden></div>
+            </div>
+          </div>
           <div id="routing-auto-body" class="routing-tiers" hidden></div>
+        </section>
+
+        <section class="section model-board" id="model-board" aria-labelledby="sec-ranking" hidden>
+          <div class="section-head">
+            <div>
+              <h2 class="section-title" id="sec-ranking">力工模型榜单</h2>
+              <span class="meta-text">按任务档位比较已登记的模型。指定模型优先，无合适候选时沿用原调度。</span>
+            </div>
+            <button class="btn btn-primary btn-sm" id="model-add" type="button">+ 添加档位</button>
+          </div>
+          <div class="model-controls">
+            <label>智能选型<select id="model-mode"><option value="off">关闭</option><option value="suggest">只给建议</option><option value="auto">自动派工</option></select></label>
+            <label>成本口径<select id="model-billing"><option value="api">API 美元 / 任务</option><option value="subscription">订阅额度 / 任务</option></select></label>
+            <label>预览任务<select id="model-tier"><option>L0</option><option>L1</option><option selected>L2</option><option>L3</option></select></label>
+            <label>该档最低分<input id="model-min" type="number" min="0" max="100" step="1" /></label>
+          </div>
+          <div class="model-source">
+            <button type="button" class="btn btn-ghost btn-sm" id="model-link">数据源 · Artificial Analysis ↗</button>
+            <span id="model-status" class="meta-text"></span>
+            <button class="btn btn-secondary btn-sm" id="model-sync" type="button">同步 AA 榜单</button>
+            <button class="btn btn-secondary btn-sm" id="model-refresh" type="button">刷新本地记录</button>
+          </div>
+          <div class="meta-text" id="model-help"></div>
+          <div class="tier-card" id="model-editor" hidden>
+            <strong id="model-editor-title"></strong>
+            <div class="model-controls">
+              <label>力工<select id="model-worker"><option value="codex">Codex</option><option value="codebuddy">CodeBuddy</option><option value="dsh">DSH</option></select></label>
+              <label class="wide model-id-field">实际 CLI 模型 ID<input id="model-id" type="text" list="model-presets" maxlength="128" placeholder="请填写可调用的模型 ID" /></label>
+              <datalist id="model-presets"></datalist>
+              <label class="effort-field">推理档位<select id="model-effort"><option value="">CLI 默认</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+              <label class="wide">AA 对应档位<select id="model-slug"></select></label>
+              <label>初始分 · 0–100<input type="number" id="model-score" min="0" max="100" step="any" placeholder="沿用 AA" /></label>
+              <label>API 美元 / 任务<input type="number" id="model-usd" min="0" step="any" placeholder="沿用 AA" /></label>
+              <label>额度消耗 % / 任务<input type="number" id="model-quota" min="0" max="100" step="any" /></label>
+              <label>剩余额度 %<input type="number" id="model-remaining" min="0" max="100" step="any" /></label>
+              <label>耗时参考 · 秒<input type="number" id="model-seconds" min="0" step="any" /></label>
+              <label class="checkbox-row"><input type="checkbox" id="model-enabled" />参加选型</label>
+              <label class="wide">擅长任务<input type="text" id="model-strengths" maxlength="80" placeholder="如多文件重构、调试" /></label>
+              <label class="wide">生态定位与点评<input type="text" id="model-note" maxlength="180" placeholder="记录适用场景和使用限制" /></label>
+            </div>
+            <div class="meta-text">请核对模型版本与推理档。手填分数和美元成本优先于 AA。耗时优先用本地首次执行均值。订阅额度由你手动估算和更新。</div>
+            <div class="model-source">
+              <button id="model-apply" type="button" class="btn btn-primary btn-sm">保存档位</button>
+              <button id="model-cancel" type="button" class="btn btn-secondary btn-sm">取消</button>
+              <button id="model-remove" type="button" class="btn btn-ghost btn-sm">移除档位</button>
+            </div>
+          </div>
+          <div id="model-message" role="status" class="meta-text" hidden></div>
+          <div id="model-pick"></div>
+          <div id="model-rows"></div>
         </section>
 
         <!-- Stage 1: Advisory Panel -->
@@ -119,8 +225,8 @@
                   <label class="field">
                     <span class="field-label">权限模式</span>
                     <select id="cb-perm">
-                      <option value="bypass">bypass (-y)</option>
-                      <option value="acceptEdits">acceptEdits</option>
+                      <option value="acceptEdits">acceptEdits（默认）</option>
+                      <option value="bypass">bypass（跳过确认 -y）</option>
                       <option value="plan">plan (只读)</option>
                     </select>
                   </label>
